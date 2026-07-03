@@ -1199,18 +1199,35 @@ struct ImagesView: View {
                     Text("Image Reference").font(.subheadline).foregroundColor(.secondary)
                     TextField("e.g. alpine:latest or ubuntu:22.04", text: $newReference)
                         .textFieldStyle(.roundedBorder)
+                        .disabled(manager.isPulling)
+                }
+                
+                if manager.isPulling {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Pulling image...")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 2)
                 }
                 
                 HStack {
                     Button("Cancel") { showingPull = false }
                         .buttonStyle(.bordered)
+                        .disabled(manager.isPulling)
                     Spacer()
-                    Button("Pull") {
-                        manager.pullImage(reference: newReference)
-                        showingPull = false
+                    Button(manager.isPulling ? "Pulling..." : "Pull") {
+                        Task {
+                            await manager.pullImage(reference: newReference)
+                            if manager.errorMessage == nil {
+                                showingPull = false
+                            }
+                        }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(newReference.isEmpty)
+                    .disabled(newReference.isEmpty || manager.isPulling)
                 }
             }
             .padding()

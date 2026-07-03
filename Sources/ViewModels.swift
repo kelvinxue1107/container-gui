@@ -282,24 +282,33 @@ class SystemManager: ObservableObject {
     
     func pruneSystem() {
         Task {
-            do {
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
                 let pruners = [
                     ["prune"],
                     ["image", "prune", "-a"],
                     ["volume", "prune"],
                     ["network", "prune"]
                 ]
-                for p in pruners {
-                    let proc = Process()
-                    proc.executableURL = URL(fileURLWithPath: resolveContainerPath())
-                    proc.arguments = p
-                    configureProcessEnvironment(proc)
-                    try proc.run()
-                    proc.waitUntilExit()
+                do {
+                    for p in pruners {
+                        let proc = Foundation.Process()
+                        proc.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                        proc.arguments = p
+                        configureProcessEnvironment(proc)
+                        try proc.run()
+                        proc.waitUntilExit()
+                    }
+                    return nil
+                } catch {
+                    return "Pruning failed: \(error.localizedDescription)"
                 }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchSystemStatus()
-            } catch {
-                self.errorMessage = "Pruning failed: \(error.localizedDescription)"
             }
         }
     }
@@ -376,101 +385,130 @@ class ContainerManager: ObservableObject {
     
     func fetchLogs(id: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["logs", id]
-            configureProcessEnvironment(process)
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            do {
-                try process.run()
-                process.waitUntilExit()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let logsStr = String(data: data, encoding: .utf8) {
-                    self.containerLogs[id] = logsStr
+            let result = await Task.detached(priority: .background) { () -> String in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["logs", id]
+                configureProcessEnvironment(process)
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    return String(data: data, encoding: .utf8) ?? ""
+                } catch {
+                    return "Failed to load logs: \(error.localizedDescription)"
                 }
-            } catch {
-                self.containerLogs[id] = "Failed to load logs: \(error.localizedDescription)"
-            }
+            }.value
+            self.containerLogs[id] = result
         }
     }
     
     func fetchInspect(id: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["inspect", id]
-            configureProcessEnvironment(process)
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            do {
-                try process.run()
-                process.waitUntilExit()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let jsonStr = String(data: data, encoding: .utf8) {
-                    self.containerInspect[id] = jsonStr
+            let result = await Task.detached(priority: .background) { () -> String in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["inspect", id]
+                configureProcessEnvironment(process)
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    return String(data: data, encoding: .utf8) ?? ""
+                } catch {
+                    return "Failed to inspect container: \(error.localizedDescription)"
                 }
-            } catch {
-                self.containerInspect[id] = "Failed to inspect container: \(error.localizedDescription)"
-            }
+            }.value
+            self.containerInspect[id] = result
         }
     }
     
     func runContainer(name: String, image: String, entrypoint: String, ports: String, volumes: String, env: String, useRosetta: Bool) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            var args = ["run", "-d"]
-            if !name.isEmpty { args.append(contentsOf: ["--name", name]) }
-            if !entrypoint.isEmpty { args.append(contentsOf: ["--entrypoint", entrypoint]) }
-            if !ports.isEmpty { args.append(contentsOf: ["-p", ports]) }
-            if !volumes.isEmpty { args.append(contentsOf: ["-v", volumes]) }
-            if !env.isEmpty { args.append(contentsOf: ["-e", env]) }
-            if useRosetta { args.append("--rosetta") }
-            args.append(image)
-            process.arguments = args
-            configureProcessEnvironment(process)
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                var args = ["run", "-d"]
+                if !name.isEmpty { args.append(contentsOf: ["--name", name]) }
+                if !entrypoint.isEmpty { args.append(contentsOf: ["--entrypoint", entrypoint]) }
+                if !ports.isEmpty { args.append(contentsOf: ["-p", ports]) }
+                if !volumes.isEmpty { args.append(contentsOf: ["-v", volumes]) }
+                if !env.isEmpty { args.append(contentsOf: ["-e", env]) }
+                if useRosetta { args.append("--rosetta") }
+                args.append(image)
+                process.arguments = args
+                configureProcessEnvironment(process)
+                
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to run container: \(error.localizedDescription)"
+                }
+            }.value
             
-            do {
-                try process.run()
-                process.waitUntilExit()
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchContainers()
-            } catch {
-                self.errorMessage = "Failed to run container: \(error.localizedDescription)"
             }
         }
     }
     
     func pruneContainers() {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["prune"]
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["prune"]
+                configureProcessEnvironment(process)
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to prune containers: \(error.localizedDescription)"
+                }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchContainers()
-            } catch {
-                self.errorMessage = "Failed to prune containers: \(error.localizedDescription)"
             }
         }
     }
     
     func killContainer(id: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["kill", id]
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["kill", id]
+                configureProcessEnvironment(process)
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to kill container \(id): \(error.localizedDescription)"
+                }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchContainers()
-            } catch {
-                self.errorMessage = "Failed to kill container \(id): \(error.localizedDescription)"
             }
         }
     }
@@ -478,7 +516,8 @@ class ContainerManager: ObservableObject {
     func startContainer(id: String) {
         Task {
             do {
-                _ = try await client.bootstrap(id: id, stdio: [nil, nil, nil])
+                let process = try await client.bootstrap(id: id, stdio: [nil, nil, nil])
+                try await process.start()
                 fetchContainers()
             } catch {
                 self.errorMessage = "Failed to start container \(id): \(error.localizedDescription)"
@@ -589,38 +628,48 @@ class VolumeManager: ObservableObject {
     
     func fetchInspect(name: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["volume", "inspect", name]
-            configureProcessEnvironment(process)
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            do {
-                try process.run()
-                process.waitUntilExit()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let jsonStr = String(data: data, encoding: .utf8) {
-                    self.volumeInspect[name] = jsonStr
+            let result = await Task.detached(priority: .background) { () -> String in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["volume", "inspect", name]
+                configureProcessEnvironment(process)
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    return String(data: data, encoding: .utf8) ?? ""
+                } catch {
+                    return "Failed to inspect volume: \(error.localizedDescription)"
                 }
-            } catch {
-                self.volumeInspect[name] = "Failed to inspect volume: \(error.localizedDescription)"
-            }
+            }.value
+            self.volumeInspect[name] = result
         }
     }
     
     func pruneVolumes() {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["volume", "prune"]
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["volume", "prune"]
+                configureProcessEnvironment(process)
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to prune volumes: \(error.localizedDescription)"
+                }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchVolumes()
-            } catch {
-                self.errorMessage = "Failed to prune volumes: \(error.localizedDescription)"
             }
         }
     }
@@ -671,60 +720,79 @@ class NetworkManager: ObservableObject {
     
     func createNetworkAdvanced(name: String, plugin: String, subnet: String, isInternal: Bool) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            var args = ["network", "create"]
-            if isInternal { args.append("--internal") }
-            if !plugin.isEmpty { args.append(contentsOf: ["--plugin", plugin]) }
-            if !subnet.isEmpty { args.append(contentsOf: ["--subnet", subnet]) }
-            args.append(name)
-            process.arguments = args
-            configureProcessEnvironment(process)
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                var args = ["network", "create"]
+                if isInternal { args.append("--internal") }
+                if !plugin.isEmpty { args.append(contentsOf: ["--plugin", plugin]) }
+                if !subnet.isEmpty { args.append(contentsOf: ["--subnet", subnet]) }
+                args.append(name)
+                process.arguments = args
+                configureProcessEnvironment(process)
+                
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to create network: \(error.localizedDescription)"
+                }
+            }.value
             
-            do {
-                try process.run()
-                process.waitUntilExit()
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchNetworks()
-            } catch {
-                self.errorMessage = "Failed to create network: \(error.localizedDescription)"
             }
         }
     }
     
     func fetchInspect(name: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["network", "inspect", name]
-            configureProcessEnvironment(process)
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            do {
-                try process.run()
-                process.waitUntilExit()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let jsonStr = String(data: data, encoding: .utf8) {
-                    self.networkInspect[name] = jsonStr
+            let result = await Task.detached(priority: .background) { () -> String in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["network", "inspect", name]
+                configureProcessEnvironment(process)
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    return String(data: data, encoding: .utf8) ?? ""
+                } catch {
+                    return "Failed to inspect network: \(error.localizedDescription)"
                 }
-            } catch {
-                self.networkInspect[name] = "Failed to inspect network: \(error.localizedDescription)"
-            }
+            }.value
+            self.networkInspect[name] = result
         }
     }
     
     func pruneNetworks() {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["network", "prune"]
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["network", "prune"]
+                configureProcessEnvironment(process)
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to prune networks: \(error.localizedDescription)"
+                }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchNetworks()
-            } catch {
-                self.errorMessage = "Failed to prune networks: \(error.localizedDescription)"
             }
         }
     }
@@ -763,21 +831,30 @@ class MachineManager: ObservableObject {
     
     func createMachine(name: String, image: String, cpus: String, memory: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            var args = ["machine", "create", image]
-            if !name.isEmpty { args.append(contentsOf: ["--name", name]) }
-            if !cpus.isEmpty { args.append(contentsOf: ["--cpus", cpus]) }
-            if !memory.isEmpty { args.append(contentsOf: ["--memory", memory]) }
-            process.arguments = args
-            configureProcessEnvironment(process)
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                var args = ["machine", "create", image]
+                if !name.isEmpty { args.append(contentsOf: ["--name", name]) }
+                if !cpus.isEmpty { args.append(contentsOf: ["--cpus", cpus]) }
+                if !memory.isEmpty { args.append(contentsOf: ["--memory", memory]) }
+                process.arguments = args
+                configureProcessEnvironment(process)
+                
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to create machine: \(error.localizedDescription)"
+                }
+            }.value
             
-            do {
-                try process.run()
-                process.waitUntilExit()
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchMachines()
-            } catch {
-                self.errorMessage = "Failed to create machine: \(error.localizedDescription)"
             }
         }
     }
@@ -798,45 +875,47 @@ class MachineManager: ObservableObject {
     
     func fetchInspect(id: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["machine", "inspect", id]
-            configureProcessEnvironment(process)
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            do {
-                try process.run()
-                process.waitUntilExit()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let jsonStr = String(data: data, encoding: .utf8) {
-                    self.machineInspect[id] = jsonStr
+            let result = await Task.detached(priority: .background) { () -> String in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["machine", "inspect", id]
+                configureProcessEnvironment(process)
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    return String(data: data, encoding: .utf8) ?? ""
+                } catch {
+                    return "Failed to inspect machine: \(error.localizedDescription)"
                 }
-            } catch {
-                self.machineInspect[id] = "Failed to inspect machine: \(error.localizedDescription)"
-            }
+            }.value
+            self.machineInspect[id] = result
         }
     }
     
     func fetchLogs(id: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["machine", "logs", id]
-            configureProcessEnvironment(process)
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            do {
-                try process.run()
-                process.waitUntilExit()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let logsStr = String(data: data, encoding: .utf8) {
-                    self.machineLogs[id] = logsStr
+            let result = await Task.detached(priority: .background) { () -> String in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["machine", "logs", id]
+                configureProcessEnvironment(process)
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    return String(data: data, encoding: .utf8) ?? ""
+                } catch {
+                    return "Failed to load logs: \(error.localizedDescription)"
                 }
-            } catch {
-                self.machineLogs[id] = "Failed to load logs: \(error.localizedDescription)"
-            }
+            }.value
+            self.machineLogs[id] = result
         }
     }
     
@@ -853,23 +932,32 @@ class MachineManager: ObservableObject {
     
     func setMachineConfig(id: String, cpus: String, memory: String, virtualization: Bool, kernel: String, homeMount: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            var args = ["machine", "set", "-n", id]
-            if !cpus.isEmpty { args.append("cpus=\(cpus)") }
-            if !memory.isEmpty { args.append("memory=\(memory)") }
-            args.append("virtualization=\(virtualization ? "true" : "false")")
-            if !kernel.isEmpty { args.append("kernel=\(kernel)") }
-            if !homeMount.isEmpty { args.append("home-mount=\(homeMount)") }
-            process.arguments = args
-            configureProcessEnvironment(process)
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                var args = ["machine", "set", "-n", id]
+                if !cpus.isEmpty { args.append("cpus=\(cpus)") }
+                if !memory.isEmpty { args.append("memory=\(memory)") }
+                args.append("virtualization=\(virtualization ? "true" : "false")")
+                if !kernel.isEmpty { args.append("kernel=\(kernel)") }
+                if !homeMount.isEmpty { args.append("home-mount=\(homeMount)") }
+                process.arguments = args
+                configureProcessEnvironment(process)
+                
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to configure machine: \(error.localizedDescription)"
+                }
+            }.value
             
-            do {
-                try process.run()
-                process.waitUntilExit()
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchMachines()
-            } catch {
-                self.errorMessage = "Failed to configure machine: \(error.localizedDescription)"
             }
         }
     }
@@ -896,19 +984,28 @@ class BuilderManager: ObservableObject {
     
     func startBuilder(cpus: String, memory: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            var args = ["builder", "start"]
-            if !cpus.isEmpty { args.append(contentsOf: ["--cpus", cpus]) }
-            if !memory.isEmpty { args.append(contentsOf: ["--memory", memory]) }
-            process.arguments = args
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                var args = ["builder", "start"]
+                if !cpus.isEmpty { args.append(contentsOf: ["--cpus", cpus]) }
+                if !memory.isEmpty { args.append(contentsOf: ["--memory", memory]) }
+                process.arguments = args
+                configureProcessEnvironment(process)
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to start builder: \(error.localizedDescription)"
+                }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchStatus()
-            } catch {
-                self.errorMessage = "Failed to start builder: \(error.localizedDescription)"
             }
         }
     }
@@ -955,6 +1052,7 @@ class ImageManager: ObservableObject {
     @Published var imageInspect: [String: String] = [:]
     @Published var isBuilding = false
     @Published var buildLogs = ""
+    @Published var isPulling = false
     
     func deleteImage(id: String) {
         Task {
@@ -967,118 +1065,173 @@ class ImageManager: ObservableObject {
         }
     }
     
-    func pullImage(reference: String) {
-        Task {
-            let process = Process()
+    func pullImage(reference: String) async {
+        self.isPulling = true
+        let errorMsg = await Task.detached(priority: .background) { () -> String? in
+            let process = Foundation.Process()
             process.executableURL = URL(fileURLWithPath: resolveContainerPath())
             process.arguments = ["image", "pull", reference]
             configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
-                fetchImages()
+                return nil
             } catch {
-                self.errorMessage = "Failed to pull image: \(error.localizedDescription)"
+                return "Failed to pull image: \(error.localizedDescription)"
             }
+        }.value
+        
+        self.isPulling = false
+        if let errorMsg {
+            self.errorMessage = errorMsg
+        } else {
+            self.errorMessage = nil
+            fetchImages()
         }
     }
     
     func fetchInspect(reference: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["image", "inspect", reference]
-            configureProcessEnvironment(process)
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            do {
-                try process.run()
-                process.waitUntilExit()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let jsonStr = String(data: data, encoding: .utf8) {
-                    self.imageInspect[reference] = jsonStr
+            let result = await Task.detached(priority: .background) { () -> String in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["image", "inspect", reference]
+                configureProcessEnvironment(process)
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    return String(data: data, encoding: .utf8) ?? ""
+                } catch {
+                    return "Failed to inspect image: \(error.localizedDescription)"
                 }
-            } catch {
-                self.imageInspect[reference] = "Failed to inspect image: \(error.localizedDescription)"
-            }
+            }.value
+            self.imageInspect[reference] = result
         }
     }
     
     func pruneImages() {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["image", "prune", "-a"]
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["image", "prune", "-a"]
+                configureProcessEnvironment(process)
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to prune images: \(error.localizedDescription)"
+                }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchImages()
-            } catch {
-                self.errorMessage = "Failed to prune images: \(error.localizedDescription)"
             }
         }
     }
     
     func tagImage(source: String, target: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["image", "tag", source, target]
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["image", "tag", source, target]
+                configureProcessEnvironment(process)
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to tag image: \(error.localizedDescription)"
+                }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchImages()
-            } catch {
-                self.errorMessage = "Failed to tag image: \(error.localizedDescription)"
             }
         }
     }
     
     func pushImage(reference: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["image", "push", reference]
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
-            } catch {
-                self.errorMessage = "Failed to push image: \(error.localizedDescription)"
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["image", "push", reference]
+                configureProcessEnvironment(process)
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to push image: \(error.localizedDescription)"
+                }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
             }
         }
     }
     
     func saveImage(reference: String, outputPath: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["image", "save", "-o", outputPath, reference]
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
-            } catch {
-                self.errorMessage = "Failed to save image: \(error.localizedDescription)"
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["image", "save", "-o", outputPath, reference]
+                configureProcessEnvironment(process)
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to save image: \(error.localizedDescription)"
+                }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
             }
         }
     }
     
     func loadImage(inputPath: String) {
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["image", "load", "-i", inputPath]
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
+            let errorMsg = await Task.detached(priority: .background) { () -> String? in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                process.arguments = ["image", "load", "-i", inputPath]
+                configureProcessEnvironment(process)
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    return nil
+                } catch {
+                    return "Failed to load image: \(error.localizedDescription)"
+                }
+            }.value
+            
+            if let errorMsg {
+                self.errorMessage = errorMsg
+            } else {
+                self.errorMessage = nil
                 fetchImages()
-            } catch {
-                self.errorMessage = "Failed to load image: \(error.localizedDescription)"
             }
         }
     }
@@ -1087,33 +1240,39 @@ class ImageManager: ObservableObject {
         self.isBuilding = true
         self.buildLogs = "Starting build in \(contextDir)...\n"
         Task {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            var args = ["build"]
-            if !tag.isEmpty { args.append(contentsOf: ["-t", tag]) }
-            if !dockerfile.isEmpty { args.append(contentsOf: ["-f", dockerfile]) }
-            if !cpus.isEmpty { args.append(contentsOf: ["-c", cpus]) }
-            if !memory.isEmpty { args.append(contentsOf: ["-m", memory]) }
-            args.append(contextDir.isEmpty ? "." : contextDir)
-            process.arguments = args
-            configureProcessEnvironment(process)
-            
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            
-            do {
-                try process.run()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                self.isBuilding = false
-                if let logs = String(data: data, encoding: .utf8) {
-                    self.buildLogs += logs
+            let result = await Task.detached(priority: .background) { () -> (String, Bool) in
+                let process = Foundation.Process()
+                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                var args = ["build"]
+                if !tag.isEmpty { args.append(contentsOf: ["-t", tag]) }
+                if !dockerfile.isEmpty { args.append(contentsOf: ["-f", dockerfile]) }
+                if !cpus.isEmpty { args.append(contentsOf: ["-c", cpus]) }
+                if !memory.isEmpty { args.append(contentsOf: ["-m", memory]) }
+                args.append(contextDir.isEmpty ? "." : contextDir)
+                process.arguments = args
+                configureProcessEnvironment(process)
+                
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+                
+                do {
+                    try process.run()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    process.waitUntilExit()
+                    let logs = String(data: data, encoding: .utf8) ?? ""
+                    return (logs, true)
+                } catch {
+                    return ("Build failed: \(error.localizedDescription)\n", false)
                 }
+            }.value
+            
+            self.isBuilding = false
+            if result.1 {
+                self.buildLogs += result.0
                 fetchImages()
-            } catch {
-                self.isBuilding = false
-                self.buildLogs += "Build failed: \(error.localizedDescription)\n"
+            } else {
+                self.buildLogs += result.0
             }
         }
     }
