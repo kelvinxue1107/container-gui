@@ -1556,15 +1556,17 @@ struct RegistriesView: View {
             if let registry = selectedRegistry {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 25) {
+                        let isAnonymous = registry.username == "anonymous"
+                        
                         VStack(alignment: .leading, spacing: 8) {
                             Text(registry.name)
                                 .font(.largeTitle)
                                 .fontWeight(.bold)
                             
                             HStack(spacing: 6) {
-                                Image(systemName: "lock.shield.fill")
-                                    .foregroundColor(.green)
-                                Text("Stored Securely in macOS Keychain")
+                                Image(systemName: isAnonymous ? "lock.open.fill" : "lock.shield.fill")
+                                    .foregroundColor(isAnonymous ? .gray : .green)
+                                Text(isAnonymous ? "Public / Anonymous Registry (No authentication)" : "Stored Securely in macOS Keychain")
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
                             }
@@ -1573,7 +1575,7 @@ struct RegistriesView: View {
                         Divider()
                         
                         VStack(alignment: .leading, spacing: 15) {
-                            Text("Modify Credentials")
+                            Text(isAnonymous ? "Configure Credentials" : "Modify Credentials")
                                 .font(.title3)
                                 .fontWeight(.semibold)
                             
@@ -1639,34 +1641,36 @@ struct RegistriesView: View {
                             .frame(maxWidth: 500)
                         }
                         
-                        Divider()
-                        
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Danger Zone")
-                                .font(.title3)
-                                .fontWeight(.semibold)
-                                .foregroundColor(.red)
+                        if !isAnonymous {
+                            Divider()
                             
-                            Text("Removing registry credentials will prevent you from pulling private images or pushing images to this server.")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                            
-                            Button("Remove Credentials") {
-                                registryToDelete = registry
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Danger Zone")
+                                    .font(.title3)
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(.red)
+                                
+                                Text("Removing registry credentials will prevent you from pulling private images or pushing images to this server.")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                
+                                Button("Remove Credentials") {
+                                    registryToDelete = registry
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.red)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.red)
                         }
                     }
                     .padding(30)
                 }
                 .onChange(of: registry) { _, newReg in
-                    editUser = newReg.username
+                    editUser = newReg.username == "anonymous" ? "" : newReg.username
                     editPass = ""
                     testResultMessage = nil
                 }
                 .onAppear {
-                    editUser = registry.username
+                    editUser = registry.username == "anonymous" ? "" : registry.username
                     editPass = ""
                     testResultMessage = nil
                 }

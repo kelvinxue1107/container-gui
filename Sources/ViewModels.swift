@@ -565,10 +565,43 @@ class RegistryManager: ObservableObject {
     func fetchRegistries() {
         do {
             let infos = try keychain.list()
-            self.registries = infos.map { RegistryResource(from: $0) }
+            var list = infos.map { RegistryResource(from: $0) }
+            
+            if !list.contains(where: { $0.name == "docker.io" }) {
+                list.append(RegistryResource(
+                    hostname: "docker.io",
+                    username: "anonymous",
+                    creationDate: Date(),
+                    modificationDate: Date()
+                ))
+            }
+            if !list.contains(where: { $0.name == "ghcr.io" }) {
+                list.append(RegistryResource(
+                    hostname: "ghcr.io",
+                    username: "anonymous",
+                    creationDate: Date(),
+                    modificationDate: Date()
+                ))
+            }
+            
+            self.registries = list
             self.errorMessage = nil
         } catch {
-            self.errorMessage = "Failed to fetch registries: \(error.localizedDescription)"
+            self.registries = [
+                RegistryResource(
+                    hostname: "docker.io",
+                    username: "anonymous",
+                    creationDate: Date(),
+                    modificationDate: Date()
+                ),
+                RegistryResource(
+                    hostname: "ghcr.io",
+                    username: "anonymous",
+                    creationDate: Date(),
+                    modificationDate: Date()
+                )
+            ]
+            self.errorMessage = nil
         }
     }
     
