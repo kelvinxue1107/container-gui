@@ -41,7 +41,37 @@ private func configureProcessEnvironment(_ process: Foundation.Process) {
     let paths = ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/bin", "/opt/homebrew/bin"]
     let existingPath = env["PATH"] ?? ""
     env["PATH"] = (paths + [existingPath]).joined(separator: ":")
+    
+    // Inject httpProxy if present in UserDefaults
+    if let proxy = UserDefaults.standard.string(forKey: "httpProxy"), !proxy.isEmpty {
+        env["HTTP_PROXY"] = proxy
+        env["HTTPS_PROXY"] = proxy
+        env["ALL_PROXY"] = proxy
+        env["http_proxy"] = proxy
+        env["https_proxy"] = proxy
+        env["all_proxy"] = proxy
+    }
+    
     process.environment = env
+}
+
+private func cleanProcessErrorMessage(_ rawError: String) -> String {
+    let lines = rawError.components(separatedBy: .newlines)
+    let cleanLines = lines.filter { line in
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return false }
+        // Filter out terminal progress indicators like [1/6] Fetching image...
+        if trimmed.hasPrefix("[") && trimmed.contains("]") {
+            return false
+        }
+        return true
+    }
+    
+    if cleanLines.isEmpty {
+        return lines.last(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ?? rawError
+    }
+    
+    return cleanLines.joined(separator: "\n")
 }
 
 private func runProcessAndCaptureError(arguments: [String]) async -> String? {
@@ -61,7 +91,8 @@ private func runProcessAndCaptureError(arguments: [String]) async -> String? {
             if process.terminationStatus != 0 {
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                return output.isEmpty ? "Process failed with exit code \(process.terminationStatus)" : output
+                let cleaned = cleanProcessErrorMessage(output)
+                return cleaned.isEmpty ? "Process failed with exit code \(process.terminationStatus)" : cleaned
             }
             return nil
         } catch {

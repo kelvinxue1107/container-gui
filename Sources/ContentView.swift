@@ -219,6 +219,34 @@ struct DashboardView: View {
                             }
                         }
                     }
+                    
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Global Network Proxy")
+                            .font(.title2)
+                            .fontWeight(.bold)
+                            .padding(.top, 15)
+                        
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Configure HTTP/HTTPS proxy to route pull/run commands. Helpful for users behind GFW.")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                            
+                            HStack {
+                                Image(systemName: "globe")
+                                    .foregroundColor(.secondary)
+                                TextField("e.g. http://127.0.0.1:10808", text: Binding(
+                                    get: { UserDefaults.standard.string(forKey: "httpProxy") ?? "" },
+                                    set: { UserDefaults.standard.set($0, forKey: "httpProxy") }
+                                ))
+                                .textFieldStyle(.roundedBorder)
+                                .frame(maxWidth: 350)
+                            }
+                        }
+                        .padding()
+                        .background(Color(NSColor.controlBackgroundColor))
+                        .cornerRadius(12)
+                        .shadow(color: Color.black.opacity(0.05), radius: 3, x: 0, y: 1)
+                    }
                 }
                 
                 Spacer()
