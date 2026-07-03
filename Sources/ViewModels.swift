@@ -44,6 +44,32 @@ private func configureProcessEnvironment(_ process: Foundation.Process) {
     process.environment = env
 }
 
+private func runProcessAndCaptureError(arguments: [String]) async -> String? {
+    await Task.detached(priority: .background) { () -> String? in
+        let process = Foundation.Process()
+        process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+        process.arguments = arguments
+        configureProcessEnvironment(process)
+        
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        
+        do {
+            try process.run()
+            process.waitUntilExit()
+            if process.terminationStatus != 0 {
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return output.isEmpty ? "Process failed with exit code \(process.terminationStatus)" : output
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }.value
+}
+
 // MARK: - Startup Health Check Manager
 
 enum CheckStatus: Equatable {
@@ -329,6 +355,7 @@ class ContainerManager: ObservableObject {
     @Published var networkRx: [String: UInt64] = [:]
     @Published var networkTx: [String: UInt64] = [:]
     @Published var errorMessage: String?
+    @Published var isRunningAction = false
     
     private let client = ContainerClient()
     private var lastStats: [String: (ContainerResource.ContainerStats, Date)] = [:]
@@ -362,7 +389,7 @@ class ContainerManager: ObservableObject {
                                 let timeDeltaUsec = timeInterval * 1_000_000.0
                                 let cpuPercent = (cpuDelta / timeDeltaUsec) * 100.0
                                 self.cpuUsage[container.id] = cpuPercent
-                            }
+                             }
                         }
                         self.lastStats[container.id] = (stats2, now)
                         if let mem = stats2.memoryUsageBytes {
@@ -437,32 +464,22 @@ class ContainerManager: ObservableObject {
     }
     
     func runContainer(name: String, image: String, entrypoint: String, ports: String, volumes: String, env: String, useRosetta: Bool) {
+        self.isRunningAction = true
         Task {
-            let errorMsg = await Task.detached(priority: .background) { () -> String? in
-                let process = Foundation.Process()
-                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-                var args = ["run", "-d"]
-                if !name.isEmpty { args.append(contentsOf: ["--name", name]) }
-                if !entrypoint.isEmpty { args.append(contentsOf: ["--entrypoint", entrypoint]) }
-                if !ports.isEmpty { args.append(contentsOf: ["-p", ports]) }
-                if !volumes.isEmpty { args.append(contentsOf: ["-v", volumes]) }
-                if !env.isEmpty { args.append(contentsOf: ["-e", env]) }
-                if useRosetta { args.append("--rosetta") }
-                args.append(image)
-                process.arguments = args
-                configureProcessEnvironment(process)
-                
-                do {
-                    try process.run()
-                    process.waitUntilExit()
-                    return nil
-                } catch {
-                    return "Failed to run container: \(error.localizedDescription)"
-                }
-            }.value
+            var args = ["run", "-d"]
+            if !name.isEmpty { args.append(contentsOf: ["--name", name]) }
+            if !entrypoint.isEmpty { args.append(contentsOf: ["--entrypoint", entrypoint]) }
+            if !ports.isEmpty { args.append(contentsOf: ["-p", ports]) }
+            if !volumes.isEmpty { args.append(contentsOf: ["-v", volumes]) }
+            if !env.isEmpty { args.append(contentsOf: ["-e", env]) }
+            if useRosetta { args.append("--rosetta") }
+            args.append(image)
             
+            let errorMsg = await runProcessAndCaptureError(arguments: args)
+            
+            self.isRunningAction = false
             if let errorMsg {
-                self.errorMessage = errorMsg
+                self.errorMessage = "Failed to run container: \(errorMsg)"
             } else {
                 self.errorMessage = nil
                 fetchContainers()
@@ -472,22 +489,9 @@ class ContainerManager: ObservableObject {
     
     func pruneContainers() {
         Task {
-            let errorMsg = await Task.detached(priority: .background) { () -> String? in
-                let process = Foundation.Process()
-                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-                process.arguments = ["prune"]
-                configureProcessEnvironment(process)
-                do {
-                    try process.run()
-                    process.waitUntilExit()
-                    return nil
-                } catch {
-                    return "Failed to prune containers: \(error.localizedDescription)"
-                }
-            }.value
-            
+            let errorMsg = await runProcessAndCaptureError(arguments: ["prune"])
             if let errorMsg {
-                self.errorMessage = errorMsg
+                self.errorMessage = "Failed to prune containers: \(errorMsg)"
             } else {
                 self.errorMessage = nil
                 fetchContainers()
@@ -497,22 +501,9 @@ class ContainerManager: ObservableObject {
     
     func killContainer(id: String) {
         Task {
-            let errorMsg = await Task.detached(priority: .background) { () -> String? in
-                let process = Foundation.Process()
-                process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-                process.arguments = ["kill", id]
-                configureProcessEnvironment(process)
-                do {
-                    try process.run()
-                    process.waitUntilExit()
-                    return nil
-                } catch {
-                    return "Failed to kill container \(id): \(error.localizedDescription)"
-                }
-            }.value
-            
+            let errorMsg = await runProcessAndCaptureError(arguments: ["kill", id])
             if let errorMsg {
-                self.errorMessage = errorMsg
+                self.errorMessage = "Failed to kill container: \(errorMsg)"
             } else {
                 self.errorMessage = nil
                 fetchContainers()

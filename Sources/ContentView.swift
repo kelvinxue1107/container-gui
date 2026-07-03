@@ -1091,59 +1091,90 @@ struct ContainersView: View {
                     .font(.title2)
                     .fontWeight(.bold)
                 
+                if let error = manager.errorMessage {
+                    Text(error)
+                        .foregroundColor(.red)
+                        .padding(8)
+                        .background(Color.red.opacity(0.1))
+                        .cornerRadius(6)
+                }
+                
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Name (optional)").font(.subheadline).foregroundColor(.secondary)
                             TextField("e.g. my-app", text: $containerName)
                                 .textFieldStyle(.roundedBorder)
+                                .disabled(manager.isRunningAction)
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Image Name").font(.subheadline).foregroundColor(.secondary)
                             TextField("e.g. nginx:alpine", text: $containerImage)
                                 .textFieldStyle(.roundedBorder)
+                                .disabled(manager.isRunningAction)
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Entrypoint Override").font(.subheadline).foregroundColor(.secondary)
                             TextField("e.g. /bin/sh", text: $containerEntrypoint)
                                 .textFieldStyle(.roundedBorder)
+                                .disabled(manager.isRunningAction)
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Publish Ports").font(.subheadline).foregroundColor(.secondary)
                             TextField("e.g. 8080:80", text: $containerPorts)
                                 .textFieldStyle(.roundedBorder)
+                                .disabled(manager.isRunningAction)
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Volumes").font(.subheadline).foregroundColor(.secondary)
                             TextField("e.g. host_path:container_path", text: $containerVolumes)
                                 .textFieldStyle(.roundedBorder)
+                                .disabled(manager.isRunningAction)
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Env Variables").font(.subheadline).foregroundColor(.secondary)
                             TextField("e.g. KEY=VAL", text: $containerEnv)
                                 .textFieldStyle(.roundedBorder)
+                                .disabled(manager.isRunningAction)
                         }
                         Toggle("Use Rosetta translation", isOn: $useRosetta)
                             .padding(.top, 5)
+                            .disabled(manager.isRunningAction)
                     }
                     .padding(.trailing, 5)
                 }
                 .frame(maxHeight: 400)
                 
+                if manager.isRunningAction {
+                    HStack {
+                        Spacer()
+                        ProgressView("Checking image & running container...")
+                            .controlSize(.small)
+                        Spacer()
+                    }
+                    .padding(.vertical, 5)
+                }
+                
                 HStack {
                     Button("Cancel") { showingCreate = false }
                         .buttonStyle(.bordered)
+                        .disabled(manager.isRunningAction)
                     Spacer()
                     Button("Run") {
+                        manager.errorMessage = nil
                         manager.runContainer(name: containerName, image: containerImage, entrypoint: containerEntrypoint, ports: containerPorts, volumes: containerVolumes, env: containerEnv, useRosetta: useRosetta)
-                        showingCreate = false
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(containerImage.isEmpty)
+                    .disabled(containerImage.isEmpty || manager.isRunningAction)
                 }
             }
             .padding()
             .frame(width: 450)
+            .onChange(of: manager.isRunningAction) { _, isRunning in
+                if !isRunning && manager.errorMessage == nil {
+                    showingCreate = false
+                }
+            }
         }
         .sheet(item: $selectedContainerForLogs) { container in
             VStack(alignment: .leading, spacing: 10) {
