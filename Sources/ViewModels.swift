@@ -13,6 +13,14 @@ extension MachineSnapshot: Identifiable {
 extension ClientImage: Identifiable {
     public var id: String { return reference }
 }
+extension RegistryResource: Hashable {
+    public static func == (lhs: RegistryResource, rhs: RegistryResource) -> Bool {
+        return lhs.name == rhs.name
+    }
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+    }
+}
 
 private func resolveContainerPath() -> String {
     let searchPaths = [
@@ -280,36 +288,35 @@ class SystemManager: ObservableObject {
         }
     }
     
-    func pruneSystem() {
-        Task {
-            let errorMsg = await Task.detached(priority: .background) { () -> String? in
-                let pruners = [
-                    ["prune"],
-                    ["image", "prune", "-a"],
-                    ["volume", "prune"],
-                    ["network", "prune"]
-                ]
-                do {
-                    for p in pruners {
-                        let proc = Foundation.Process()
-                        proc.executableURL = URL(fileURLWithPath: resolveContainerPath())
-                        proc.arguments = p
-                        configureProcessEnvironment(proc)
-                        try proc.run()
-                        proc.waitUntilExit()
-                    }
-                    return nil
-                } catch {
-                    return "Pruning failed: \(error.localizedDescription)"
+    func pruneSystem() async throws {
+        let errorMsg = await Task.detached(priority: .background) { () -> String? in
+            let pruners = [
+                ["prune"],
+                ["image", "prune", "-a"],
+                ["volume", "prune"],
+                ["network", "prune"]
+            ]
+            do {
+                for p in pruners {
+                    let proc = Foundation.Process()
+                    proc.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                    proc.arguments = p
+                    configureProcessEnvironment(proc)
+                    try proc.run()
+                    proc.waitUntilExit()
                 }
-            }.value
-            
-            if let errorMsg {
-                self.errorMessage = errorMsg
-            } else {
-                self.errorMessage = nil
-                fetchSystemStatus()
+                return nil
+            } catch {
+                return "Pruning failed: \(error.localizedDescription)"
             }
+        }.value
+        
+        if let errorMsg {
+            self.errorMessage = errorMsg
+            throw NSError(domain: "SystemManager", code: -1, userInfo: [NSLocalizedDescriptionKey: errorMsg])
+        } else {
+            self.errorMessage = nil
+            fetchSystemStatus()
         }
     }
 }
@@ -578,21 +585,78 @@ class RegistryManager: ObservableObject {
         do {
             try keychain.save(hostname: server, username: user, password: pass)
             fetchRegistries()
+            self.errorMessage = nil
         } catch {
             self.errorMessage = "Failed to add registry: \(error.localizedDescription)"
         }
+    }
+    
+    func updateRegistry(server: String, user: String, pass: String) {
+        do {
+            try keychain.save(hostname: server, username: user, password: pass)
+            fetchRegistries()
+            self.errorMessage = nil
+        } catch {
+            self.errorMessage = "Failed to update registry: \(error.localizedDescription)"
+        }
+    }
+    
+    func testRegistryConnection(server: String, user: String, pass: String) async -> (Bool, String) {
+        await Task.detached(priority: .background) { () -> (Bool, String) in
+            let process = Foundation.Process()
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["registry", "login", server, "--username", user, "--password-stdin"]
+            configureProcessEnvironment(process)
+            
+            let inPipe = Pipe()
+            let outPipe = Pipe()
+            process.standardInput = inPipe
+            process.standardOutput = outPipe
+            process.standardError = outPipe
+            
+            do {
+                try process.run()
+                if let data = (pass + "\n").data(using: .utf8) {
+                    inPipe.fileHandleForWriting.write(data)
+                    try inPipe.fileHandleForWriting.close()
+                }
+                process.waitUntilExit()
+                let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                let output = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if process.terminationStatus == 0 {
+                    return (true, "Connection successful! Login succeeded.")
+                } else {
+                    let errMsg = output.isEmpty ? "Registry login failed (exit code \(process.terminationStatus))." : output
+                    return (false, errMsg)
+                }
+            } catch {
+                return (false, "Failed to run login test: \(error.localizedDescription)")
+            }
+        }.value
     }
 }
 
 @MainActor
 class VolumeManager: ObservableObject {
     @Published var volumes: [VolumeConfiguration] = []
+    @Published var volumeUsage: [String: Bool] = [:]
     @Published var errorMessage: String?
+    
+    private let containerClient = ContainerClient()
     
     func fetchVolumes() {
         Task {
             do {
-                self.volumes = try await ClientVolume.list()
+                let vols = try await ClientVolume.list()
+                let containers = (try? await containerClient.list()) ?? []
+                let activeVolumeNames = Set(containers.flatMap { $0.configuration.mounts.compactMap { $0.volumeName } })
+                
+                self.volumes = vols
+                var usage: [String: Bool] = [:]
+                for v in vols {
+                    usage[v.name] = activeVolumeNames.contains(v.name)
+                }
+                self.volumeUsage = usage
                 self.errorMessage = nil
             } catch {
                 self.errorMessage = "Failed to fetch volumes: \(error.localizedDescription)"
@@ -814,6 +878,17 @@ class MachineManager: ObservableObject {
                 self.errorMessage = nil
             } catch {
                 self.errorMessage = "Failed to fetch machines: \(error.localizedDescription)"
+            }
+        }
+    }
+    
+    func startMachine(id: String) {
+        Task {
+            do {
+                _ = try await client.boot(id: id)
+                fetchMachines()
+            } catch {
+                self.errorMessage = "Failed to start machine: \(error.localizedDescription)"
             }
         }
     }

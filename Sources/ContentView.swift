@@ -111,8 +111,12 @@ func formatReclaimable(_ reclaimable: UInt64, total: UInt64) -> String {
 
 struct DashboardView: View {
     @StateObject private var startupManager = StartupCheckManager()
+    @StateObject private var systemManager = SystemManager()
     @State private var isPruning = false
     @State private var showDashboardContent = false
+    @State private var showingPruneConfirmation = false
+    
+    private let timer = Timer.publish(every: 8.0, on: .main, in: .common).autoconnect()
     
     var body: some View {
         ScrollView {
@@ -124,13 +128,7 @@ struct DashboardView: View {
                     Spacer()
                     if showDashboardContent {
                         Button(action: {
-                            isPruning = true
-                            let pruner = SystemManager()
-                            pruner.pruneSystem()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                                isPruning = false
-                                startupManager.runChecks()
-                            }
+                            showingPruneConfirmation = true
                         }) {
                             Label(isPruning ? "Pruning..." : "Prune System", systemImage: "trash.fill")
                         }
@@ -138,6 +136,14 @@ struct DashboardView: View {
                         .tint(.red)
                         .disabled(isPruning)
                     }
+                }
+                
+                if let error = systemManager.errorMessage {
+                    Text(error)
+                        .foregroundColor(.red)
+                        .padding()
+                        .background(Color.red.opacity(0.1))
+                        .cornerRadius(8)
                 }
                 
                 // Startup Health Checks
@@ -221,12 +227,32 @@ struct DashboardView: View {
         }
         .navigationTitle("Dashboard")
         .onAppear { startupManager.runChecks() }
+        .onReceive(timer) { _ in
+            if showDashboardContent && !isPruning {
+                startupManager.runChecks()
+            }
+        }
         .onChange(of: startupManager.allPassed) { _, passed in
             if passed {
                 withAnimation(.easeInOut(duration: 0.5)) {
                     showDashboardContent = true
                 }
             }
+        }
+        .alert("Prune System?", isPresented: $showingPruneConfirmation) {
+            Button("Prune Everything", role: .destructive) {
+                Task {
+                    isPruning = true
+                    do {
+                        try await systemManager.pruneSystem()
+                    } catch {}
+                    isPruning = false
+                    startupManager.runChecks()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Are you sure you want to prune your system? This will permanently delete all stopped containers, unused networks, unused volumes, and all images without at least one container instance.")
         }
     }
 }
@@ -378,6 +404,8 @@ struct VolumesView: View {
     @State private var newName = ""
     @State private var newSize = ""
     @State private var selectedVolumeForInspect: VolumeConfiguration?
+    @State private var volumeToDelete: String? = nil
+    @State private var showingPruneConfirmation = false
     
     var body: some View {
         VStack {
@@ -388,14 +416,26 @@ struct VolumesView: View {
             Table(manager.volumes) {
                 TableColumn("Name", value: \.name)
                 TableColumn("Driver", value: \.driver)
+                TableColumn("Size") { volume in
+                    Text(formatBytes(volume.sizeInBytes))
+                }
+                TableColumn("Status") { volume in
+                    let inUse = manager.volumeUsage[volume.name] ?? false
+                    Text(inUse ? "In Use" : "Unused")
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .foregroundColor(inUse ? .green : .secondary)
+                }
                 TableColumn("Actions") { volume in
                     HStack {
                         Button("Inspect") {
                             selectedVolumeForInspect = volume
                             manager.fetchInspect(name: volume.name)
                         }
-                        Button("Delete") { manager.deleteVolume(id: volume.name) }
-                            .foregroundColor(.red)
+                        Button("Delete") {
+                            volumeToDelete = volume.name
+                        }
+                        .foregroundColor(.red)
                     }
                 }
             }
@@ -405,7 +445,7 @@ struct VolumesView: View {
             Button(action: { showingCreate = true }) {
                 Label("Create", systemImage: "plus")
             }
-            Button(action: { manager.pruneVolumes() }) {
+            Button(action: { showingPruneConfirmation = true }) {
                 Label("Prune Unused", systemImage: "trash")
             }
             Button(action: { manager.fetchVolumes() }) {
@@ -446,6 +486,29 @@ struct VolumesView: View {
             }
             .padding()
             .frame(width: 400)
+        }
+        .alert("Delete Volume?", isPresented: Binding(
+            get: { volumeToDelete != nil },
+            set: { if !$0 { volumeToDelete = nil } }
+        )) {
+            Button("Delete", role: .destructive) {
+                if let id = volumeToDelete {
+                    manager.deleteVolume(id: id)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let id = volumeToDelete {
+                Text("Are you sure you want to permanently delete volume '\(id)'? All stored data in this volume will be lost.")
+            }
+        }
+        .alert("Prune Unused Volumes?", isPresented: $showingPruneConfirmation) {
+            Button("Prune", role: .destructive) {
+                manager.pruneVolumes()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Are you sure you want to prune all unused volumes? Any volumes that are not attached to an existing container will be permanently deleted.")
         }
         .sheet(item: $selectedVolumeForInspect) { volume in
             VStack(alignment: .leading, spacing: 10) {
@@ -592,6 +655,7 @@ struct MachinesView: View {
     @State private var selectedMachineForLogs: MachineSnapshot?
     @State private var selectedMachineForInspect: MachineSnapshot?
     @State private var selectedMachineForConfigure: MachineSnapshot?
+    @State private var machineToDelete: String? = nil
     
     @State private var newName = ""
     @State private var newImage = ""
@@ -626,10 +690,15 @@ struct MachinesView: View {
                     Text(machine.status.rawValue == "running" ? "Running" : "Stopped")
                         .foregroundColor(machine.status.rawValue == "running" ? .green : .secondary)
                 }
+                TableColumn("Resources") { machine in
+                    Text("\(machine.bootConfig.cpus) CPU\(machine.bootConfig.cpus > 1 ? "s" : "") / \(machine.bootConfig.memory.formatted)")
+                }
                 TableColumn("Actions") { machine in
                     HStack {
                         if machine.status.rawValue == "running" {
                             Button("Stop") { manager.stopMachine(id: machine.id) }
+                        } else {
+                            Button("Start") { manager.startMachine(id: machine.id) }
                         }
                         
                         Button("Configure") {
@@ -657,10 +726,27 @@ struct MachinesView: View {
                             }
                         }
                         
-                        Button("Delete") { manager.deleteMachine(id: machine.id) }
-                            .foregroundColor(.red)
+                        Button("Delete") {
+                            machineToDelete = machine.id
+                        }
+                        .foregroundColor(.red)
                     }
                 }
+            }
+        }
+        .alert("Delete Machine?", isPresented: Binding(
+            get: { machineToDelete != nil },
+            set: { if !$0 { machineToDelete = nil } }
+        )) {
+            Button("Delete", role: .destructive) {
+                if let id = machineToDelete {
+                    manager.deleteMachine(id: id)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let id = machineToDelete {
+                Text("Are you sure you want to permanently delete the virtual machine '\(id)'? This will destroy all containers, images, volumes, and networks nested within this machine VM.")
             }
         }
         .navigationTitle("Machines")
@@ -1416,41 +1502,198 @@ struct ImagesView: View {
 struct RegistriesView: View {
     @StateObject private var manager = RegistryManager()
     @State private var showingAdd = false
+    @State private var selectedRegistry: RegistryResource? = nil
+    
+    // Form fields for Add
     @State private var newServer = ""
     @State private var newUser = ""
     @State private var newPass = ""
     
+    // Editing details state (for currently selected registry)
+    @State private var editUser = ""
+    @State private var editPass = ""
+    
+    // Testing state
+    @State private var isTesting = false
+    @State private var testResultMessage: String? = nil
+    @State private var testResultSuccess = false
+    
+    // Confirmation dialog state
+    @State private var registryToDelete: RegistryResource? = nil
+    
     var body: some View {
-        VStack {
-            if let error = manager.errorMessage {
-                Text(error).foregroundColor(.red).padding()
-            }
-            
-            Table(manager.registries) {
-                TableColumn("Server") { registry in
-                    Text(registry.name)
-                }
-                TableColumn("Username") { registry in
-                    Text(registry.username)
-                }
-                TableColumn("Actions") { registry in
-                    Button("Delete") {
-                        manager.deleteRegistry(registry)
+        NavigationSplitView {
+            List(manager.registries, selection: $selectedRegistry) { registry in
+                NavigationLink(value: registry) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "server.rack")
+                            .foregroundColor(.blue)
+                            .font(.headline)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(registry.name)
+                                .font(.headline)
+                            Text(registry.username)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
                     }
-                    .foregroundColor(.red)
+                    .padding(.vertical, 4)
                 }
             }
-        }
-        .navigationTitle("Registries")
-        .toolbar {
-            Button(action: { showingAdd = true }) {
-                Label("Add", systemImage: "plus")
+            .listStyle(.sidebar)
+            .navigationTitle("Registries")
+            .toolbar {
+                Button(action: {
+                    newServer = ""
+                    newUser = ""
+                    newPass = ""
+                    showingAdd = true
+                }) {
+                    Label("Add", systemImage: "plus")
+                }
             }
-            Button(action: { manager.fetchRegistries() }) {
-                Label("Refresh", systemImage: "arrow.clockwise")
+        } detail: {
+            if let registry = selectedRegistry {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 25) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(registry.name)
+                                .font(.largeTitle)
+                                .fontWeight(.bold)
+                            
+                            HStack(spacing: 6) {
+                                Image(systemName: "lock.shield.fill")
+                                    .foregroundColor(.green)
+                                Text("Stored Securely in macOS Keychain")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        
+                        Divider()
+                        
+                        VStack(alignment: .leading, spacing: 15) {
+                            Text("Modify Credentials")
+                                .font(.title3)
+                                .fontWeight(.semibold)
+                            
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Username").font(.subheadline).foregroundColor(.secondary)
+                                TextField("Username", text: $editUser)
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(maxWidth: 350)
+                            }
+                            
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("New Password / Token (optional)").font(.subheadline).foregroundColor(.secondary)
+                                SecureField("Password", text: $editPass)
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(maxWidth: 350)
+                            }
+                            
+                            HStack(spacing: 12) {
+                                Button("Save Changes") {
+                                    manager.updateRegistry(server: registry.name, user: editUser, pass: editPass)
+                                    selectedRegistry = manager.registries.first(where: { $0.name == registry.name })
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(editUser.isEmpty)
+                                
+                                Button(action: {
+                                    Task {
+                                        isTesting = true
+                                        testResultMessage = nil
+                                        let (success, msg) = await manager.testRegistryConnection(server: registry.name, user: editUser, pass: editPass)
+                                        isTesting = false
+                                        testResultSuccess = success
+                                        testResultMessage = msg
+                                    }
+                                }) {
+                                    if isTesting {
+                                        HStack(spacing: 5) {
+                                            ProgressView().controlSize(.small)
+                                            Text("Testing...")
+                                        }
+                                    } else {
+                                        Text("Test Connection")
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(isTesting || editUser.isEmpty)
+                            }
+                        }
+                        
+                        if let result = testResultMessage {
+                            HStack(spacing: 8) {
+                                Image(systemName: testResultSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundColor(testResultSuccess ? .green : .red)
+                                    .font(.headline)
+                                Text(result)
+                                    .font(.subheadline)
+                                    .foregroundColor(.primary)
+                            }
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background((testResultSuccess ? Color.green : Color.red).opacity(0.1))
+                            .cornerRadius(8)
+                            .frame(maxWidth: 500)
+                        }
+                        
+                        Divider()
+                        
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Danger Zone")
+                                .font(.title3)
+                                .fontWeight(.semibold)
+                                .foregroundColor(.red)
+                            
+                            Text("Removing registry credentials will prevent you from pulling private images or pushing images to this server.")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                            
+                            Button("Remove Credentials") {
+                                registryToDelete = registry
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.red)
+                        }
+                    }
+                    .padding(30)
+                }
+                .onChange(of: registry) { _, newReg in
+                    editUser = newReg.username
+                    editPass = ""
+                    testResultMessage = nil
+                }
+                .onAppear {
+                    editUser = registry.username
+                    editPass = ""
+                    testResultMessage = nil
+                }
+            } else {
+                VStack(spacing: 15) {
+                    Image(systemName: "server.rack")
+                        .font(.system(size: 60))
+                        .foregroundColor(.secondary.opacity(0.6))
+                    Text("Select a Registry")
+                        .font(.title2)
+                        .fontWeight(.medium)
+                        .foregroundColor(.secondary)
+                    Text("Select a configured registry endpoint from the sidebar or add a new one to view details.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 300)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .onAppear { manager.fetchRegistries() }
+        .onAppear {
+            manager.fetchRegistries()
+            if selectedRegistry == nil {
+                selectedRegistry = manager.registries.first
+            }
+        }
         .sheet(isPresented: $showingAdd) {
             VStack(alignment: .leading, spacing: 15) {
                 Text("Add Registry")
@@ -1482,6 +1725,7 @@ struct RegistriesView: View {
                     Button("Add") {
                         manager.addRegistry(server: newServer, user: newUser, pass: newPass)
                         showingAdd = false
+                        selectedRegistry = manager.registries.first(where: { $0.name == newServer })
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(newServer.isEmpty || newUser.isEmpty)
@@ -1489,6 +1733,22 @@ struct RegistriesView: View {
             }
             .padding()
             .frame(width: 400)
+        }
+        .alert("Remove Credentials?", isPresented: Binding(
+            get: { registryToDelete != nil },
+            set: { if !$0 { registryToDelete = nil } }
+        )) {
+            Button("Remove", role: .destructive) {
+                if let registry = registryToDelete {
+                    manager.deleteRegistry(registry)
+                    selectedRegistry = manager.registries.first
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let registry = registryToDelete {
+                Text("Are you sure you want to remove the credentials for '\(registry.name)'? You will be logged out of this registry.")
+            }
         }
     }
 }
