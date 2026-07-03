@@ -14,6 +14,28 @@ extension ClientImage: Identifiable {
     public var id: String { return reference }
 }
 
+private func resolveContainerPath() -> String {
+    let searchPaths = [
+        "/usr/bin/container",
+        "/usr/local/bin/container",
+        "/opt/homebrew/bin/container"
+    ]
+    for path in searchPaths {
+        if FileManager.default.isExecutableFile(atPath: path) {
+            return path
+        }
+    }
+    return "/usr/bin/container" // Fallback
+}
+
+private func configureProcessEnvironment(_ process: Foundation.Process) {
+    var env = ProcessInfo.processInfo.environment
+    let paths = ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/bin", "/opt/homebrew/bin"]
+    let existingPath = env["PATH"] ?? ""
+    env["PATH"] = (paths + [existingPath]).joined(separator: ":")
+    process.environment = env
+}
+
 // MARK: - Startup Health Check Manager
 
 enum CheckStatus: Equatable {
@@ -262,15 +284,16 @@ class SystemManager: ObservableObject {
         Task {
             do {
                 let pruners = [
-                    ["container", "prune"],
+                    ["prune"],
                     ["image", "prune", "-a"],
                     ["volume", "prune"],
                     ["network", "prune"]
                 ]
                 for p in pruners {
                     let proc = Process()
-                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-                    proc.arguments = ["container"] + p
+                    proc.executableURL = URL(fileURLWithPath: resolveContainerPath())
+                    proc.arguments = p
+                    configureProcessEnvironment(proc)
                     try proc.run()
                     proc.waitUntilExit()
                 }
@@ -354,8 +377,9 @@ class ContainerManager: ObservableObject {
     func fetchLogs(id: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "logs", id]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["logs", id]
+            configureProcessEnvironment(process)
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
@@ -375,8 +399,9 @@ class ContainerManager: ObservableObject {
     func fetchInspect(id: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "inspect", id]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["inspect", id]
+            configureProcessEnvironment(process)
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
@@ -396,8 +421,8 @@ class ContainerManager: ObservableObject {
     func runContainer(name: String, image: String, entrypoint: String, ports: String, volumes: String, env: String, useRosetta: Bool) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            var args = ["container", "run", "-d"]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            var args = ["run", "-d"]
             if !name.isEmpty { args.append(contentsOf: ["--name", name]) }
             if !entrypoint.isEmpty { args.append(contentsOf: ["--entrypoint", entrypoint]) }
             if !ports.isEmpty { args.append(contentsOf: ["-p", ports]) }
@@ -406,6 +431,7 @@ class ContainerManager: ObservableObject {
             if useRosetta { args.append("--rosetta") }
             args.append(image)
             process.arguments = args
+            configureProcessEnvironment(process)
             
             do {
                 try process.run()
@@ -420,8 +446,9 @@ class ContainerManager: ObservableObject {
     func pruneContainers() {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "prune"]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["prune"]
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -435,8 +462,9 @@ class ContainerManager: ObservableObject {
     func killContainer(id: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "kill", id]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["kill", id]
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -562,8 +590,9 @@ class VolumeManager: ObservableObject {
     func fetchInspect(name: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "volume", "inspect", name]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["volume", "inspect", name]
+            configureProcessEnvironment(process)
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
@@ -583,8 +612,9 @@ class VolumeManager: ObservableObject {
     func pruneVolumes() {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "volume", "prune"]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["volume", "prune"]
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -642,13 +672,14 @@ class NetworkManager: ObservableObject {
     func createNetworkAdvanced(name: String, plugin: String, subnet: String, isInternal: Bool) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            var args = ["container", "network", "create"]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            var args = ["network", "create"]
             if isInternal { args.append("--internal") }
             if !plugin.isEmpty { args.append(contentsOf: ["--plugin", plugin]) }
             if !subnet.isEmpty { args.append(contentsOf: ["--subnet", subnet]) }
             args.append(name)
             process.arguments = args
+            configureProcessEnvironment(process)
             
             do {
                 try process.run()
@@ -663,8 +694,9 @@ class NetworkManager: ObservableObject {
     func fetchInspect(name: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "network", "inspect", name]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["network", "inspect", name]
+            configureProcessEnvironment(process)
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
@@ -684,8 +716,9 @@ class NetworkManager: ObservableObject {
     func pruneNetworks() {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "network", "prune"]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["network", "prune"]
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -731,12 +764,13 @@ class MachineManager: ObservableObject {
     func createMachine(name: String, image: String, cpus: String, memory: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            var args = ["container", "machine", "create", image]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            var args = ["machine", "create", image]
             if !name.isEmpty { args.append(contentsOf: ["--name", name]) }
             if !cpus.isEmpty { args.append(contentsOf: ["--cpus", cpus]) }
             if !memory.isEmpty { args.append(contentsOf: ["--memory", memory]) }
             process.arguments = args
+            configureProcessEnvironment(process)
             
             do {
                 try process.run()
@@ -765,8 +799,9 @@ class MachineManager: ObservableObject {
     func fetchInspect(id: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "machine", "inspect", id]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["machine", "inspect", id]
+            configureProcessEnvironment(process)
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
@@ -786,8 +821,9 @@ class MachineManager: ObservableObject {
     func fetchLogs(id: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "machine", "logs", id]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["machine", "logs", id]
+            configureProcessEnvironment(process)
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
@@ -818,14 +854,15 @@ class MachineManager: ObservableObject {
     func setMachineConfig(id: String, cpus: String, memory: String, virtualization: Bool, kernel: String, homeMount: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            var args = ["container", "machine", "set", "-n", id]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            var args = ["machine", "set", "-n", id]
             if !cpus.isEmpty { args.append("cpus=\(cpus)") }
             if !memory.isEmpty { args.append("memory=\(memory)") }
             args.append("virtualization=\(virtualization ? "true" : "false")")
             if !kernel.isEmpty { args.append("kernel=\(kernel)") }
             if !homeMount.isEmpty { args.append("home-mount=\(homeMount)") }
             process.arguments = args
+            configureProcessEnvironment(process)
             
             do {
                 try process.run()
@@ -860,11 +897,12 @@ class BuilderManager: ObservableObject {
     func startBuilder(cpus: String, memory: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            var args = ["container", "builder", "start"]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            var args = ["builder", "start"]
             if !cpus.isEmpty { args.append(contentsOf: ["--cpus", cpus]) }
             if !memory.isEmpty { args.append(contentsOf: ["--memory", memory]) }
             process.arguments = args
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -932,8 +970,9 @@ class ImageManager: ObservableObject {
     func pullImage(reference: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "image", "pull", reference]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["image", "pull", reference]
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -947,8 +986,9 @@ class ImageManager: ObservableObject {
     func fetchInspect(reference: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "image", "inspect", reference]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["image", "inspect", reference]
+            configureProcessEnvironment(process)
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
@@ -968,8 +1008,9 @@ class ImageManager: ObservableObject {
     func pruneImages() {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "image", "prune", "-a"]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["image", "prune", "-a"]
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -983,8 +1024,9 @@ class ImageManager: ObservableObject {
     func tagImage(source: String, target: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "image", "tag", source, target]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["image", "tag", source, target]
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -998,8 +1040,9 @@ class ImageManager: ObservableObject {
     func pushImage(reference: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "image", "push", reference]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["image", "push", reference]
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -1012,8 +1055,9 @@ class ImageManager: ObservableObject {
     func saveImage(reference: String, outputPath: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "image", "save", "-o", outputPath, reference]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["image", "save", "-o", outputPath, reference]
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -1026,8 +1070,9 @@ class ImageManager: ObservableObject {
     func loadImage(inputPath: String) {
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["container", "image", "load", "-i", inputPath]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            process.arguments = ["image", "load", "-i", inputPath]
+            configureProcessEnvironment(process)
             do {
                 try process.run()
                 process.waitUntilExit()
@@ -1043,14 +1088,15 @@ class ImageManager: ObservableObject {
         self.buildLogs = "Starting build in \(contextDir)...\n"
         Task {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            var args = ["container", "build"]
+            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+            var args = ["build"]
             if !tag.isEmpty { args.append(contentsOf: ["-t", tag]) }
             if !dockerfile.isEmpty { args.append(contentsOf: ["-f", dockerfile]) }
             if !cpus.isEmpty { args.append(contentsOf: ["-c", cpus]) }
             if !memory.isEmpty { args.append(contentsOf: ["-m", memory]) }
             args.append(contextDir.isEmpty ? "." : contextDir)
             process.arguments = args
+            configureProcessEnvironment(process)
             
             let pipe = Pipe()
             process.standardOutput = pipe

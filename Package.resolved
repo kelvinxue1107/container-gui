@@ -1,5 +1,5 @@
 {
-  "originHash" : "38f11ba3778e367448600d3f1ffcec65b5a157948bb6e003cde54830445eb044",
+  "originHash" : "f0bf5726155f9f354c7b3bbcf7a8c6b51ae782a9129871f1110cab8260bf0eeb",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "60235983163d040f343a489f7e2e77c1918a8bd9",
         "version" : "1.26.1"
+      }
+    },
+    {
+      "identity" : "container",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/kelvinxue1107/container.git",
+      "state" : {
+        "branch" : "gui-container",
+        "revision" : "c34d340a602055efe2a655af258fc8bced034413"
       }
     },
     {

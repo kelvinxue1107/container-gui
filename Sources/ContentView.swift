@@ -414,24 +414,38 @@ struct VolumesView: View {
         }
         .onAppear { manager.fetchVolumes() }
         .sheet(isPresented: $showingCreate) {
-            Form {
-                Section(header: Text("Create Volume")) {
-                    TextField("Volume Name", text: $newName)
-                    TextField("Size (e.g. 10G)", text: $newSize)
-                    HStack {
-                        Button("Cancel") { showingCreate = false }
-                        Spacer()
-                        Button("Create") {
-                            manager.createVolume(name: newName, size: newSize)
-                            showingCreate = false
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(newName.isEmpty)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Create Volume")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Volume Name").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. my-data", text: $newName)
+                            .textFieldStyle(.roundedBorder)
                     }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Size").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. 10G", text: $newSize)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+                
+                HStack {
+                    Button("Cancel") { showingCreate = false }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Create") {
+                        manager.createVolume(name: newName, size: newSize)
+                        showingCreate = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(newName.isEmpty)
                 }
             }
             .padding()
-            .frame(width: 300)
+            .frame(width: 400)
         }
         .sheet(item: $selectedVolumeForInspect) { volume in
             VStack(alignment: .leading, spacing: 10) {
@@ -504,27 +518,45 @@ struct NetworksView: View {
         }
         .onAppear { manager.fetchNetworks() }
         .sheet(isPresented: $showingCreate) {
-            Form {
-                Section(header: Text("Create Network")) {
-                    TextField("Network Name", text: $newName)
-                    TextField("Plugin Name", text: $newPlugin)
-                    TextField("Subnet CIDR (optional)", text: $newSubnet)
-                    Toggle("Internal (Host-only)", isOn: $isInternal)
-                    
-                    HStack {
-                        Button("Cancel") { showingCreate = false }
-                        Spacer()
-                        Button("Create") {
-                            manager.createNetworkAdvanced(name: newName, plugin: newPlugin, subnet: newSubnet, isInternal: isInternal)
-                            showingCreate = false
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(newName.isEmpty)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Create Network")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Network Name").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. custom-net", text: $newName)
+                            .textFieldStyle(.roundedBorder)
                     }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Plugin Name").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. container-network-vmnet", text: $newPlugin)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Subnet CIDR (optional)").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. 172.16.0.0/24", text: $newSubnet)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    Toggle("Internal (Host-only)", isOn: $isInternal)
+                        .padding(.top, 5)
+                }
+                
+                HStack {
+                    Button("Cancel") { showingCreate = false }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Create") {
+                        manager.createNetworkAdvanced(name: newName, plugin: newPlugin, subnet: newSubnet, isInternal: isInternal)
+                        showingCreate = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(newName.isEmpty)
                 }
             }
             .padding()
-            .frame(width: 320)
+            .frame(width: 400)
         }
         .sheet(item: $selectedNetworkForInspect) { network in
             VStack(alignment: .leading, spacing: 10) {
@@ -642,53 +674,101 @@ struct MachinesView: View {
         }
         .onAppear { manager.fetchMachines() }
         .sheet(isPresented: $showingCreate) {
-            Form {
-                Section(header: Text("Create Machine")) {
-                    TextField("Name (optional)", text: $newName)
-                    TextField("Image (e.g. alpine:3.22)", text: $newImage)
-                    TextField("CPUs (optional)", text: $newCPUs)
-                    TextField("Memory (optional)", text: $newMemory)
-                    HStack {
-                        Button("Cancel") { showingCreate = false }
-                        Spacer()
-                        Button("Create") {
-                            manager.createMachine(name: newName, image: newImage, cpus: newCPUs, memory: newMemory)
-                            showingCreate = false
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(newImage.isEmpty)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Create Machine")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Name (optional)").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. default-vm", text: $newName)
+                            .textFieldStyle(.roundedBorder)
                     }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Image").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. alpine:3.22", text: $newImage)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("CPUs (optional)").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. 2", text: $newCPUs)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Memory (optional)").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. 2048MB", text: $newMemory)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+                
+                HStack {
+                    Button("Cancel") { showingCreate = false }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Create") {
+                        manager.createMachine(name: newName, image: newImage, cpus: newCPUs, memory: newMemory)
+                        showingCreate = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(newImage.isEmpty)
                 }
             }
             .padding()
-            .frame(width: 300)
+            .frame(width: 400)
         }
         .sheet(item: $selectedMachineForConfigure) { machine in
-            Form {
-                Section(header: Text("Configure Machine: \(machine.id)")) {
-                    TextField("CPUs", text: $configCPUs)
-                    TextField("Memory (e.g. 2G)", text: $configMemory)
-                    Toggle("Nested Virtualization", isOn: $configVirtualization)
-                    TextField("Custom Kernel Path", text: $configKernel)
-                    Picker("Home Mount Mode", selection: $configHomeMount) {
-                        Text("Read-Write (rw)").tag("rw")
-                        Text("Read-Only (ro)").tag("ro")
-                        Text("None").tag("none")
-                    }
-                    
-                    HStack {
-                        Button("Cancel") { selectedMachineForConfigure = nil }
-                        Spacer()
-                        Button("Apply Changes") {
-                            manager.setMachineConfig(id: machine.id, cpus: configCPUs, memory: configMemory, virtualization: configVirtualization, kernel: configKernel, homeMount: configHomeMount)
-                            selectedMachineForConfigure = nil
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Configure Machine: \(machine.id)")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("CPUs").font(.subheadline).foregroundColor(.secondary)
+                            TextField("e.g. 2", text: $configCPUs)
+                                .textFieldStyle(.roundedBorder)
                         }
-                        .buttonStyle(.borderedProminent)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Memory").font(.subheadline).foregroundColor(.secondary)
+                            TextField("e.g. 2G", text: $configMemory)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        Toggle("Nested Virtualization", isOn: $configVirtualization)
+                            .padding(.vertical, 4)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Custom Kernel Path").font(.subheadline).foregroundColor(.secondary)
+                            TextField("e.g. /path/to/vmlinuz", text: $configKernel)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Home Mount Mode").font(.subheadline).foregroundColor(.secondary)
+                            Picker("", selection: $configHomeMount) {
+                                Text("Read-Write (rw)").tag("rw")
+                                Text("Read-Only (ro)").tag("ro")
+                                Text("None").tag("none")
+                            }
+                            .pickerStyle(.segmented)
+                        }
                     }
+                    .padding(.trailing, 5)
+                }
+                .frame(maxHeight: 400)
+                
+                HStack {
+                    Button("Cancel") { selectedMachineForConfigure = nil }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Apply Changes") {
+                        manager.setMachineConfig(id: machine.id, cpus: configCPUs, memory: configMemory, virtualization: configVirtualization, kernel: configKernel, homeMount: configHomeMount)
+                        selectedMachineForConfigure = nil
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
             }
             .padding()
-            .frame(width: 320)
+            .frame(width: 450)
         }
         .sheet(item: $selectedMachineForLogs) { machine in
             VStack(alignment: .leading, spacing: 10) {
@@ -790,23 +870,37 @@ struct BuilderView: View {
         }
         .onAppear { manager.fetchStatus() }
         .sheet(isPresented: $showingStart) {
-            Form {
-                Section(header: Text("Start Builder VM")) {
-                    TextField("CPUs limit (default: 2)", text: $startCPUs)
-                    TextField("Memory limit (default: 2048mb)", text: $startMemory)
-                    HStack {
-                        Button("Cancel") { showingStart = false }
-                        Spacer()
-                        Button("Start") {
-                            manager.startBuilder(cpus: startCPUs, memory: startMemory)
-                            showingStart = false
-                        }
-                        .buttonStyle(.borderedProminent)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Start Builder VM")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("CPUs limit").font(.subheadline).foregroundColor(.secondary)
+                        TextField("default: 2", text: $startCPUs)
+                            .textFieldStyle(.roundedBorder)
                     }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Memory limit").font(.subheadline).foregroundColor(.secondary)
+                        TextField("default: 2048mb", text: $startMemory)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+                
+                HStack {
+                    Button("Cancel") { showingStart = false }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Start") {
+                        manager.startBuilder(cpus: startCPUs, memory: startMemory)
+                        showingStart = false
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
             }
             .padding()
-            .frame(width: 300)
+            .frame(width: 400)
         }
     }
 }
@@ -906,30 +1000,64 @@ struct ContainersView: View {
             manager.fetchContainers()
         }
         .sheet(isPresented: $showingCreate) {
-            Form {
-                Section(header: Text("Run Container")) {
-                    TextField("Name (optional)", text: $containerName)
-                    TextField("Image Name (e.g. nginx:alpine)", text: $containerImage)
-                    TextField("Entrypoint Override", text: $containerEntrypoint)
-                    TextField("Publish Ports (e.g. 8080:80)", text: $containerPorts)
-                    TextField("Volumes (e.g. host_path:container_path)", text: $containerVolumes)
-                    TextField("Env Variables (e.g. KEY=VAL)", text: $containerEnv)
-                    Toggle("Use Rosetta translation", isOn: $useRosetta)
-                    
-                    HStack {
-                        Button("Cancel") { showingCreate = false }
-                        Spacer()
-                        Button("Run") {
-                            manager.runContainer(name: containerName, image: containerImage, entrypoint: containerEntrypoint, ports: containerPorts, volumes: containerVolumes, env: containerEnv, useRosetta: useRosetta)
-                            showingCreate = false
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Run Container")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Name (optional)").font(.subheadline).foregroundColor(.secondary)
+                            TextField("e.g. my-app", text: $containerName)
+                                .textFieldStyle(.roundedBorder)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(containerImage.isEmpty)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Image Name").font(.subheadline).foregroundColor(.secondary)
+                            TextField("e.g. nginx:alpine", text: $containerImage)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Entrypoint Override").font(.subheadline).foregroundColor(.secondary)
+                            TextField("e.g. /bin/sh", text: $containerEntrypoint)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Publish Ports").font(.subheadline).foregroundColor(.secondary)
+                            TextField("e.g. 8080:80", text: $containerPorts)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Volumes").font(.subheadline).foregroundColor(.secondary)
+                            TextField("e.g. host_path:container_path", text: $containerVolumes)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Env Variables").font(.subheadline).foregroundColor(.secondary)
+                            TextField("e.g. KEY=VAL", text: $containerEnv)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        Toggle("Use Rosetta translation", isOn: $useRosetta)
+                            .padding(.top, 5)
                     }
+                    .padding(.trailing, 5)
+                }
+                .frame(maxHeight: 400)
+                
+                HStack {
+                    Button("Cancel") { showingCreate = false }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Run") {
+                        manager.runContainer(name: containerName, image: containerImage, entrypoint: containerEntrypoint, ports: containerPorts, volumes: containerVolumes, env: containerEnv, useRosetta: useRosetta)
+                        showingCreate = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(containerImage.isEmpty)
                 }
             }
             .padding()
-            .frame(width: 350)
+            .frame(width: 450)
         }
         .sheet(item: $selectedContainerForLogs) { container in
             VStack(alignment: .leading, spacing: 10) {
@@ -1062,119 +1190,184 @@ struct ImagesView: View {
         }
         .onAppear { manager.fetchImages() }
         .sheet(isPresented: $showingPull) {
-            Form {
-                Section(header: Text("Pull Image")) {
-                    TextField("Image Reference (e.g. alpine:latest)", text: $newReference)
-                    HStack {
-                        Button("Cancel") { showingPull = false }
-                        Spacer()
-                        Button("Pull") {
-                            manager.pullImage(reference: newReference)
-                            showingPull = false
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(newReference.isEmpty)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Pull Image")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Image Reference").font(.subheadline).foregroundColor(.secondary)
+                    TextField("e.g. alpine:latest or ubuntu:22.04", text: $newReference)
+                        .textFieldStyle(.roundedBorder)
+                }
+                
+                HStack {
+                    Button("Cancel") { showingPull = false }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Pull") {
+                        manager.pullImage(reference: newReference)
+                        showingPull = false
                     }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(newReference.isEmpty)
                 }
             }
             .padding()
-            .frame(width: 300)
+            .frame(width: 400)
         }
         .sheet(isPresented: $showingBuild) {
-            Form {
-                Section(header: Text("Build OCI Image")) {
-                    TextField("Context Folder Path (default: .)", text: $buildContext)
-                    TextField("Image Tag (e.g. custom:latest)", text: $buildTag)
-                    TextField("Dockerfile Path (optional)", text: $buildDockerfile)
-                    TextField("CPUs (default: 2)", text: $buildCPUs)
-                    TextField("Memory limit (default: 2048MB)", text: $buildMemory)
-                    
-                    if manager.isBuilding {
-                        ProgressView("Building image...")
-                    }
-                    
-                    if !manager.buildLogs.isEmpty {
-                        ScrollView {
-                            Text(manager.buildLogs)
-                                .font(.system(.body, design: .monospaced))
-                                .padding()
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color(NSColor.controlBackgroundColor))
-                                .cornerRadius(8)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Build OCI Image")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Context Folder Path").font(.subheadline).foregroundColor(.secondary)
+                            TextField("default: .", text: $buildContext)
+                                .textFieldStyle(.roundedBorder)
                         }
-                        .frame(height: 150)
-                    }
-                    
-                    HStack {
-                        Button("Cancel") { showingBuild = false }
-                        Spacer()
-                        Button(manager.isBuilding ? "Building..." : "Build") {
-                            manager.buildImage(contextDir: buildContext, tag: buildTag, dockerfile: buildDockerfile, cpus: buildCPUs, memory: buildMemory)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Image Tag").font(.subheadline).foregroundColor(.secondary)
+                            TextField("e.g. custom:latest", text: $buildTag)
+                                .textFieldStyle(.roundedBorder)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(manager.isBuilding || buildTag.isEmpty)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Dockerfile Path (optional)").font(.subheadline).foregroundColor(.secondary)
+                            TextField("default: ContextPath/Dockerfile", text: $buildDockerfile)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("CPUs").font(.subheadline).foregroundColor(.secondary)
+                            TextField("default: 2", text: $buildCPUs)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Memory limit").font(.subheadline).foregroundColor(.secondary)
+                            TextField("default: 2048MB", text: $buildMemory)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        
+                        if manager.isBuilding {
+                            ProgressView("Building image...")
+                                .padding(.vertical, 5)
+                        }
+                        
+                        if !manager.buildLogs.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Build Output").font(.caption).foregroundColor(.secondary)
+                                ScrollView {
+                                    Text(manager.buildLogs)
+                                        .font(.system(.body, design: .monospaced))
+                                        .padding()
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color(NSColor.controlBackgroundColor))
+                                        .cornerRadius(8)
+                                }
+                                .frame(height: 150)
+                            }
+                        }
                     }
+                    .padding(.trailing, 5)
+                }
+                .frame(maxHeight: 450)
+                
+                HStack {
+                    Button("Cancel") { showingBuild = false }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button(manager.isBuilding ? "Building..." : "Build") {
+                        manager.buildImage(contextDir: buildContext, tag: buildTag, dockerfile: buildDockerfile, cpus: buildCPUs, memory: buildMemory)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(manager.isBuilding || buildTag.isEmpty)
                 }
             }
             .padding()
             .frame(width: 500)
         }
         .sheet(item: $selectedImageForTag) { image in
-            Form {
-                Section(header: Text("Tag Image: \(image.reference)")) {
-                    TextField("Target Tag (e.g. my-registry.com/app:v1)", text: $tagTarget)
-                    HStack {
-                        Button("Cancel") { selectedImageForTag = nil }
-                        Spacer()
-                        Button("Tag") {
-                            manager.tagImage(source: image.reference, target: tagTarget)
-                            selectedImageForTag = nil
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(tagTarget.isEmpty)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Tag Image: \(image.reference)")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Target Tag").font(.subheadline).foregroundColor(.secondary)
+                    TextField("e.g. my-registry.com/app:v1", text: $tagTarget)
+                        .textFieldStyle(.roundedBorder)
+                }
+                
+                HStack {
+                    Button("Cancel") { selectedImageForTag = nil }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Tag") {
+                        manager.tagImage(source: image.reference, target: tagTarget)
+                        selectedImageForTag = nil
                     }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(tagTarget.isEmpty)
                 }
             }
             .padding()
-            .frame(width: 300)
+            .frame(width: 400)
         }
         .sheet(item: $selectedImageForSave) { image in
-            Form {
-                Section(header: Text("Export Image: \(image.reference)")) {
-                    TextField("Output Tar Path (e.g. ~/Desktop/image.tar)", text: $savePath)
-                    HStack {
-                        Button("Cancel") { selectedImageForSave = nil }
-                        Spacer()
-                        Button("Export") {
-                            manager.saveImage(reference: image.reference, outputPath: savePath)
-                            selectedImageForSave = nil
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(savePath.isEmpty)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Export Image: \(image.reference)")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Output Tar Path").font(.subheadline).foregroundColor(.secondary)
+                    TextField("e.g. ~/Desktop/image.tar", text: $savePath)
+                        .textFieldStyle(.roundedBorder)
+                }
+                
+                HStack {
+                    Button("Cancel") { selectedImageForSave = nil }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Export") {
+                        manager.saveImage(reference: image.reference, outputPath: savePath)
+                        selectedImageForSave = nil
                     }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(savePath.isEmpty)
                 }
             }
             .padding()
-            .frame(width: 320)
+            .frame(width: 400)
         }
         .sheet(isPresented: $showingLoad) {
-            Form {
-                Section(header: Text("Import (Load) Image")) {
-                    TextField("Input Tar Path (e.g. ~/Desktop/image.tar)", text: $loadPath)
-                    HStack {
-                        Button("Cancel") { showingLoad = false }
-                        Spacer()
-                        Button("Import") {
-                            manager.loadImage(inputPath: loadPath)
-                            showingLoad = false
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(loadPath.isEmpty)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Import (Load) Image")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Input Tar Path").font(.subheadline).foregroundColor(.secondary)
+                    TextField("e.g. ~/Desktop/image.tar", text: $loadPath)
+                        .textFieldStyle(.roundedBorder)
+                }
+                
+                HStack {
+                    Button("Cancel") { showingLoad = false }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Import") {
+                        manager.loadImage(inputPath: loadPath)
+                        showingLoad = false
                     }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(loadPath.isEmpty)
                 }
             }
             .padding()
-            .frame(width: 320)
+            .frame(width: 400)
         }
         .sheet(item: $selectedImageForInspect) { image in
             VStack(alignment: .leading, spacing: 10) {
@@ -1242,25 +1435,43 @@ struct RegistriesView: View {
         }
         .onAppear { manager.fetchRegistries() }
         .sheet(isPresented: $showingAdd) {
-            Form {
-                Section(header: Text("Add Registry")) {
-                    TextField("Server (e.g. docker.io)", text: $newServer)
-                    TextField("Username", text: $newUser)
-                    SecureField("Password", text: $newPass)
-                    HStack {
-                        Button("Cancel") { showingAdd = false }
-                        Spacer()
-                        Button("Add") {
-                            manager.addRegistry(server: newServer, user: newUser, pass: newPass)
-                            showingAdd = false
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(newServer.isEmpty || newUser.isEmpty)
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Add Registry")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Server").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. docker.io", text: $newServer)
+                            .textFieldStyle(.roundedBorder)
                     }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Username").font(.subheadline).foregroundColor(.secondary)
+                        TextField("Username", text: $newUser)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Password").font(.subheadline).foregroundColor(.secondary)
+                        SecureField("Password", text: $newPass)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+                
+                HStack {
+                    Button("Cancel") { showingAdd = false }
+                        .buttonStyle(.bordered)
+                    Spacer()
+                    Button("Add") {
+                        manager.addRegistry(server: newServer, user: newUser, pass: newPass)
+                        showingAdd = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(newServer.isEmpty || newUser.isEmpty)
                 }
             }
             .padding()
-            .frame(width: 300)
+            .frame(width: 400)
         }
     }
 }
