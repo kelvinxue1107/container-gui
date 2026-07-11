@@ -101,6 +101,69 @@ private func runProcessAndCaptureError(arguments: [String]) async -> String? {
     }.value
 }
 
+private func runProcessWithProgress(
+    arguments: [String],
+    onProgress: @MainActor @escaping (Double?, String) -> Void
+) async -> String? {
+    await Task.detached(priority: .background) { () -> String? in
+        let process = Foundation.Process()
+        process.executableURL = URL(fileURLWithPath: resolveContainerPath())
+        process.arguments = arguments
+        configureProcessEnvironment(process)
+        
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        
+        do {
+            try process.run()
+            
+            let fileHandle = pipe.fileHandleForReading
+            var outputData = Data()
+            
+            for try await line in fileHandle.bytes.lines {
+                if let lineData = line.data(using: .utf8) {
+                    outputData.append(lineData)
+                    outputData.append(contentsOf: [10]) // newline
+                }
+                
+                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty { continue }
+                
+                if trimmed.hasPrefix("[") {
+                    let scanner = Scanner(string: trimmed)
+                    _ = scanner.scanString("[")
+                    if let currentVal = scanner.scanInt(),
+                       scanner.scanString("/") != nil,
+                       let totalVal = scanner.scanInt(),
+                       scanner.scanString("]") != nil {
+                        
+                        let remaining = scanner.string.suffix(from: scanner.currentIndex)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        
+                        let fraction = Double(currentVal) / Double(max(1, totalVal))
+                        await onProgress(fraction, remaining)
+                    } else {
+                        await onProgress(nil, trimmed)
+                    }
+                } else {
+                    await onProgress(nil, trimmed)
+                }
+            }
+            
+            process.waitUntilExit()
+            if process.terminationStatus != 0 {
+                let output = String(data: outputData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let cleaned = cleanProcessErrorMessage(output)
+                return cleaned.isEmpty ? "Process failed with exit code \(process.terminationStatus)" : cleaned
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }.value
+}
+
 // MARK: - Startup Health Check Manager
 
 enum CheckStatus: Equatable {
@@ -387,6 +450,8 @@ class ContainerManager: ObservableObject {
     @Published var networkTx: [String: UInt64] = [:]
     @Published var errorMessage: String?
     @Published var isRunningAction = false
+    @Published var actionProgress: Double? = nil
+    @Published var actionStatus: String = ""
     
     private let client = ContainerClient()
     private var lastStats: [String: (ContainerResource.ContainerStats, Date)] = [:]
@@ -496,6 +561,8 @@ class ContainerManager: ObservableObject {
     
     func runContainer(name: String, image: String, entrypoint: String, ports: String, volumes: String, env: String, useRosetta: Bool) {
         self.isRunningAction = true
+        self.actionProgress = nil
+        self.actionStatus = "Preparing container launch..."
         Task {
             var args = ["run", "-d"]
             if !name.isEmpty { args.append(contentsOf: ["--name", name]) }
@@ -506,9 +573,14 @@ class ContainerManager: ObservableObject {
             if useRosetta { args.append("--rosetta") }
             args.append(image)
             
-            let errorMsg = await runProcessAndCaptureError(arguments: args)
+            let errorMsg = await runProcessWithProgress(arguments: args) { progress, status in
+                self.actionProgress = progress
+                self.actionStatus = status
+            }
             
             self.isRunningAction = false
+            self.actionProgress = nil
+            self.actionStatus = ""
             if let errorMsg {
                 self.errorMessage = "Failed to run container: \(errorMsg)"
             } else {
@@ -1183,6 +1255,8 @@ class ImageManager: ObservableObject {
     @Published var isBuilding = false
     @Published var buildLogs = ""
     @Published var isPulling = false
+    @Published var actionProgress: Double? = nil
+    @Published var actionStatus: String = ""
     
     func deleteImage(id: String) {
         Task {
@@ -1197,21 +1271,17 @@ class ImageManager: ObservableObject {
     
     func pullImage(reference: String) async {
         self.isPulling = true
-        let errorMsg = await Task.detached(priority: .background) { () -> String? in
-            let process = Foundation.Process()
-            process.executableURL = URL(fileURLWithPath: resolveContainerPath())
-            process.arguments = ["image", "pull", reference]
-            configureProcessEnvironment(process)
-            do {
-                try process.run()
-                process.waitUntilExit()
-                return nil
-            } catch {
-                return "Failed to pull image: \(error.localizedDescription)"
-            }
-        }.value
+        self.actionProgress = nil
+        self.actionStatus = "Preparing image pull..."
+        
+        let errorMsg = await runProcessWithProgress(arguments: ["image", "pull", reference]) { progress, status in
+            self.actionProgress = progress
+            self.actionStatus = status
+        }
         
         self.isPulling = false
+        self.actionProgress = nil
+        self.actionStatus = ""
         if let errorMsg {
             self.errorMessage = errorMsg
         } else {

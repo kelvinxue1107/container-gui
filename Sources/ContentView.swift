@@ -1243,6 +1243,57 @@ struct BulletPoint: View {
     }
 }
 
+struct ActionProgressView: View {
+    let status: String
+    let progress: Double?
+    
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 6) {
+                if let proxy = UserDefaults.standard.string(forKey: "httpProxy"), !proxy.isEmpty {
+                    Image(systemName: "globe.badge.chevron.backward")
+                        .foregroundColor(.blue)
+                    Text("Proxy: \(proxy)")
+                        .foregroundColor(.blue)
+                } else {
+                    Image(systemName: "bolt.horizontal.fill")
+                        .foregroundColor(.secondary)
+                    Text("Direct Connection")
+                        .foregroundColor(.secondary)
+                }
+            }
+            .font(.caption)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Color(NSColor.windowBackgroundColor))
+            .cornerRadius(6)
+            
+            if let fraction = progress {
+                VStack(spacing: 6) {
+                    ProgressView(value: fraction)
+                        .progressViewStyle(.linear)
+                        .frame(width: 300)
+                    
+                    Text(String(format: "%.0f%% Completed", fraction * 100))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            
+            Text(status)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 350)
+                .lineLimit(2)
+        }
+        .padding(.vertical, 8)
+    }
+}
+
 // MARK: - Core & Resource Views
 
 struct ContainersView: View {
@@ -1400,8 +1451,7 @@ struct ContainersView: View {
                 if manager.isRunningAction {
                     HStack {
                         Spacer()
-                        ProgressView("Checking image & running container...")
-                            .controlSize(.small)
+                        ActionProgressView(status: manager.actionStatus, progress: manager.actionProgress)
                         Spacer()
                     }
                     .padding(.vertical, 5)
@@ -1572,14 +1622,12 @@ struct ImagesView: View {
                 }
                 
                 if manager.isPulling {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("Pulling image...")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
+                    HStack {
+                        Spacer()
+                        ActionProgressView(status: manager.actionStatus, progress: manager.actionProgress)
+                        Spacer()
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 5)
                 }
                 
                 HStack {
