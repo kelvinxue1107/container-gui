@@ -102,11 +102,11 @@ private func runProcessAndCaptureError(arguments: [String]) async -> String? {
 }
 
 private func runProcessWithProgress(
+    process: Foundation.Process,
     arguments: [String],
     onProgress: @MainActor @escaping (Double?, String) -> Void
 ) async -> String? {
     await Task.detached(priority: .background) { () -> String? in
-        let process = Foundation.Process()
         process.executableURL = URL(fileURLWithPath: resolveContainerPath())
         process.arguments = arguments
         configureProcessEnvironment(process)
@@ -153,6 +153,9 @@ private func runProcessWithProgress(
             
             process.waitUntilExit()
             if process.terminationStatus != 0 {
+                if process.terminationReason == .uncaughtSignal {
+                    return "Operation cancelled by user"
+                }
                 let output = String(data: outputData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let cleaned = cleanProcessErrorMessage(output)
                 return cleaned.isEmpty ? "Process failed with exit code \(process.terminationStatus)" : cleaned
@@ -456,6 +459,7 @@ class ContainerManager: ObservableObject {
     private let client = ContainerClient()
     private var lastStats: [String: (ContainerResource.ContainerStats, Date)] = [:]
     private var pollingTask: Task<Void, Never>?
+    private var activeProcess: Foundation.Process?
     
     func fetchContainers() {
         Task {
@@ -563,6 +567,10 @@ class ContainerManager: ObservableObject {
         self.isRunningAction = true
         self.actionProgress = nil
         self.actionStatus = "Preparing container launch..."
+        
+        let proc = Foundation.Process()
+        self.activeProcess = proc
+        
         Task {
             var args = ["run", "-d"]
             if !name.isEmpty { args.append(contentsOf: ["--name", name]) }
@@ -573,11 +581,12 @@ class ContainerManager: ObservableObject {
             if useRosetta { args.append("--rosetta") }
             args.append(image)
             
-            let errorMsg = await runProcessWithProgress(arguments: args) { progress, status in
+            let errorMsg = await runProcessWithProgress(process: proc, arguments: args) { progress, status in
                 self.actionProgress = progress
                 self.actionStatus = status
             }
             
+            self.activeProcess = nil
             self.isRunningAction = false
             self.actionProgress = nil
             self.actionStatus = ""
@@ -588,6 +597,11 @@ class ContainerManager: ObservableObject {
                 fetchContainers()
             }
         }
+    }
+    
+    func cancelRunningAction() {
+        activeProcess?.terminate()
+        activeProcess = nil
     }
     
     func pruneContainers() {
@@ -1239,6 +1253,7 @@ class BuilderManager: ObservableObject {
 class ImageManager: ObservableObject {
     @Published var images: [ClientImage] = []
     @Published var errorMessage: String?
+    private var activeProcess: Foundation.Process?
     
     func fetchImages() {
         Task {
@@ -1274,11 +1289,15 @@ class ImageManager: ObservableObject {
         self.actionProgress = nil
         self.actionStatus = "Preparing image pull..."
         
-        let errorMsg = await runProcessWithProgress(arguments: ["image", "pull", reference]) { progress, status in
+        let proc = Foundation.Process()
+        self.activeProcess = proc
+        
+        let errorMsg = await runProcessWithProgress(process: proc, arguments: ["image", "pull", reference]) { progress, status in
             self.actionProgress = progress
             self.actionStatus = status
         }
         
+        self.activeProcess = nil
         self.isPulling = false
         self.actionProgress = nil
         self.actionStatus = ""
@@ -1288,6 +1307,11 @@ class ImageManager: ObservableObject {
             self.errorMessage = nil
             fetchImages()
         }
+    }
+    
+    func cancelRunningAction() {
+        activeProcess?.terminate()
+        activeProcess = nil
     }
     
     func fetchInspect(reference: String) {

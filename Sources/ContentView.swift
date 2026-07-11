@@ -1458,9 +1458,14 @@ struct ContainersView: View {
                 }
                 
                 HStack {
-                    Button("Cancel") { showingCreate = false }
-                        .buttonStyle(.bordered)
-                        .disabled(manager.isRunningAction)
+                    Button("Cancel") {
+                        if manager.isRunningAction {
+                            manager.cancelRunningAction()
+                        } else {
+                            showingCreate = false
+                        }
+                    }
+                    .buttonStyle(.bordered)
                     Spacer()
                     Button("Run") {
                         manager.errorMessage = nil
@@ -1631,9 +1636,14 @@ struct ImagesView: View {
                 }
                 
                 HStack {
-                    Button("Cancel") { showingPull = false }
-                        .buttonStyle(.bordered)
-                        .disabled(manager.isPulling)
+                    Button("Cancel") {
+                        if manager.isPulling {
+                            manager.cancelRunningAction()
+                        } else {
+                            showingPull = false
+                        }
+                    }
+                    .buttonStyle(.bordered)
                     Spacer()
                     Button(manager.isPulling ? "Pulling..." : "Pull") {
                         Task {
