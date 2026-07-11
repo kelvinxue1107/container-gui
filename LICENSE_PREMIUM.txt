@@ -1,0 +1,24 @@
+CONTAINER-GUI PREMIUM END USER LICENSE AGREEMENT (EULA)
+
+Copyright © 2026. All rights reserved.
+
+IMPORTANT: PLEASE READ THIS END USER LICENSE AGREEMENT ("AGREEMENT") CAREFULLY BEFORE DOWNLOADING, INSTALLING, OR USING THE PREMIUM EDITION OF THE SOFTWARE ("SOFTWARE"). BY DOWNLOADING, INSTALLING, OR USING THE SOFTWARE, YOU AGREE TO BE BOUND BY THE TERMS OF THIS AGREEMENT. IF YOU DO NOT AGREE TO THE TERMS OF THIS AGREEMENT, DO NOT USE THE SOFTWARE.
+
+1. LICENSE GRANT
+Subject to the terms and conditions of this Agreement and payment of the applicable license fee, Licensor grants you a personal, non-transferable, non-exclusive license to use the Software on devices owned or controlled by you, solely for your individual or internal business purposes.
+
+2. RESTRICTIONS
+Except as expressly permitted under this Agreement or by applicable law, you shall not:
+- Sublicense, lease, rent, loan, redistribute, or transfer the Software or any portion thereof.
+- Reverse engineer, decompile, disassemble, or attempt to derive the source code of the Software's premium features (specifically located in the closed-source Premium/ modules or Private Repository).
+- Modify or create derivative works based on the Premium features of the Software.
+- Bypass, modify, or defeat any license key validation or security copy-protection mechanisms used in the Software.
+
+3. COPYRIGHT & ATTRIBUTION
+The Software contains proprietary features and assets that are closed-source and owned by the Licensor. The core application contains components derived from open-source repositories licensed under the Apache License 2.0. This license does not affect your rights under the Apache License 2.0 with respect to the unmodified open-source Core code. You must retain all copyright and proprietary notices on all copies of the Software.
+
+4. DISCLAIMER OF WARRANTIES
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY.
+
+5. TERMINATION
+This Agreement is effective until terminated. Your rights under this license will terminate automatically without notice if you fail to comply with any term(s) of this Agreement. Upon termination, you must cease all use of the Software and destroy all copies thereof.
