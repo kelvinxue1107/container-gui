@@ -16,6 +16,9 @@
 //===----------------------------------------------------------------------===//
 
 import PackageDescription
+import Foundation
+
+let isPremium = ProcessInfo.processInfo.environment["BUILD_PREMIUM"] != nil
 
 let package = Package(
     name: "container-gui",
@@ -38,7 +41,8 @@ let package = Package(
                 .product(name: "ContainerResource", package: "container"),
                 .product(name: "ContainerizationOS", package: "containerization")
             ],
-            path: "Sources"
+            path: "Sources",
+            swiftSettings: isPremium ? [.define("PREMIUM")] : []
         )
     ]
 )

@@ -43,9 +43,18 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-echo "Creating Container.dmg..."
-DMG_PATH="Container.dmg"
+if [ -n "$BUILD_PREMIUM" ]; then
+    DMG_PATH="Container-Premium.dmg"
+    VOLUME_NAME="Container Premium"
+    echo "Creating Premium Edition package: $DMG_PATH..."
+else
+    DMG_PATH="Container.dmg"
+    VOLUME_NAME="Container"
+    echo "Creating Community Edition package: $DMG_PATH..."
+fi
+
 rm -f "$DMG_PATH"
-hdiutil create -volname "Container" -srcfolder "$APP_DIR" -ov -format UDZO "$DMG_PATH"
+hdiutil create -volname "$VOLUME_NAME" -srcfolder "$APP_DIR" -ov -format UDZO "$DMG_PATH"
 
 echo "Done! Application package is at $DMG_PATH"
+
