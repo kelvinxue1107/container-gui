@@ -1502,11 +1502,70 @@ class ProxySettingsManager: ObservableObject {
     func saveSettings() {
         let trimmed = proxyString.trimmingCharacters(in: .whitespacesAndNewlines)
         UserDefaults.standard.set(trimmed, forKey: "httpProxy")
+        applyProxyToDaemon(proxy: trimmed)
     }
     
     func clearSettings() {
         self.proxyString = ""
         UserDefaults.standard.removeObject(forKey: "httpProxy")
+        applyProxyToDaemon(proxy: "")
+    }
+    
+    private func applyProxyToDaemon(proxy: String) {
+        let fileManager = FileManager.default
+        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        guard let containerRoot = appSupport?.appendingPathComponent("com.apple.container") else { return }
+        
+        let plistURLs = [
+            containerRoot.appendingPathComponent("apiserver/apiserver.plist"),
+            containerRoot.appendingPathComponent("plugin-state/container-core-images/service.plist"),
+            containerRoot.appendingPathComponent("plugin-state/machine-apiserver/service.plist")
+        ]
+        
+        let proxyKeys = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]
+        
+        for url in plistURLs {
+            guard fileManager.fileExists(atPath: url.path) else { continue }
+            
+            do {
+                let data = try Data(contentsOf: url)
+                var plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] ?? [:]
+                
+                var env = plist["EnvironmentVariables"] as? [String: String] ?? [:]
+                
+                if proxy.isEmpty {
+                    for key in proxyKeys {
+                        env.removeValue(forKey: key)
+                    }
+                } else {
+                    for key in proxyKeys {
+                        env[key] = proxy
+                    }
+                }
+                
+                plist["EnvironmentVariables"] = env
+                
+                let updatedData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                try updatedData.write(to: url)
+                
+                restartLaunchdService(plistPath: url.path)
+            } catch {
+                print("Failed to modify plist at \(url.path): \(error.localizedDescription)")
+            }
+        }
+    }
+    
+    private func restartLaunchdService(plistPath: String) {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        task.arguments = ["-c", "launchctl unload \"\(plistPath)\" && launchctl load \"\(plistPath)\""]
+        
+        do {
+            try task.run()
+            task.waitUntilExit()
+        } catch {
+            print("Failed to restart service at \(plistPath): \(error.localizedDescription)")
+        }
     }
     
     func validateProxy() {
