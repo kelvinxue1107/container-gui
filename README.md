@@ -2,6 +2,8 @@
 
 Container GUI is a native macOS application that provides a clean, user-friendly graphical interface for managing OCI containers and virtual machines using Apple's native virtualization technologies.
 
+![App Interface Mockup](assets/app_interface.png)
+
 ---
 
 ## Key Features
@@ -40,6 +42,39 @@ cd container-gui
 ```
 
 Once the compilation completes, the packaged application package will be available in the root directory as **`Container.dmg`**. Double-click the DMG and drag **Container** into your Applications folder.
+
+---
+
+## Running Downloaded Releases (Bypassing macOS Gatekeeper)
+
+Because this Community Edition is distributed directly as an unsigned binary, macOS Gatekeeper will block it upon first launch with a warning saying: *"Container cannot be opened because the developer cannot be verified."*
+
+To run the downloaded release, use **one** of the following options:
+
+### Method 1: Right-Click Open (Easiest)
+1. Drag **Container** from the mounted DMG into your **Applications** folder.
+2. In Finder, open the **Applications** folder.
+3. **Right-click** (or Control-click) **Container.app** and select **Open** from the menu.
+4. A confirmation dialog will appear. Click **Open** again. macOS will remember this choice and open the app normally in the future.
+
+### Method 2: Terminal Command
+Run this command in your Terminal to strip the quarantine attribute:
+```bash
+xattr -d com.apple.quarantine /Applications/Container.app
+```
+
+---
+
+## How to Add Images/Screenshots to this README
+
+To display screenshots in this `README.md`:
+
+1. Place your screenshot image inside the `assets/` folder of the repository (e.g. `assets/app_interface.png`).
+2. Use standard markdown syntax to reference the image:
+   ```markdown
+   ![Alt Text](assets/image_name.png)
+   ```
+3. When you push the changes to GitHub, the image will render automatically on your repository page.
 
 ---
 
