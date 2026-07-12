@@ -774,7 +774,7 @@ class RegistryManager: ObservableObject {
             self.errorMessage = "Failed to add registry: \(error.localizedDescription)"
         }
         #else
-        self.errorMessage = "Adding custom registries is a premium feature."
+        self.errorMessage = "Adding custom registries is not supported in this version."
         #endif
     }
     
