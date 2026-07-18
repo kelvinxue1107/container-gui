@@ -2,9 +2,25 @@ import SwiftUI
 import ContainerAPIClient
 import ContainerResource
 import ContainerizationOCI
+import Containerization
 import ContainerImagesServiceClient
 import MachineAPIClient
 import Foundation
+import Darwin
+
+public func getHostCPUTopology() -> String {
+    var performanceCores: Int32 = 0
+    var efficiencyCores: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    
+    sysctlbyname("hw.perflevel0.physicalcpu", &performanceCores, &size, nil, 0)
+    sysctlbyname("hw.perflevel1.physicalcpu", &efficiencyCores, &size, nil, 0)
+    
+    if performanceCores > 0 || efficiencyCores > 0 {
+        return "Host Mac: \(performanceCores) Performance, \(efficiencyCores) Efficiency Cores"
+    }
+    return "Host Mac: Apple Silicon"
+}
 
 extension ContainerSnapshot: Identifiable {}
 extension MachineSnapshot: Identifiable {
@@ -660,6 +676,139 @@ class ContainerManager: ObservableObject {
                 fetchContainers()
             } catch {
                 self.errorMessage = "Failed to delete container \(id): \(error.localizedDescription)"
+            }
+        }
+    }
+    
+    func updateContainer(id: String, newName: String, cpus: Int, memoryBytes: UInt64) {
+        self.isRunningAction = true
+        self.actionStatus = "Updating container settings..."
+        Task {
+            do {
+                guard let container = containers.first(where: { $0.id == id }) else {
+                    await MainActor.run {
+                        self.errorMessage = "Container not found"
+                        self.isRunningAction = false
+                    }
+                    return
+                }
+                
+                let wasRunning = (container.status == .running)
+                
+                if wasRunning {
+                    await MainActor.run { self.actionStatus = "Stopping container..." }
+                    try await client.stop(id: id)
+                }
+                
+                await MainActor.run { self.actionStatus = "Preparing new configuration..." }
+                var newConfig = container.configuration
+                newConfig.id = newName
+                newConfig.resources.cpus = cpus
+                newConfig.resources.memoryInBytes = memoryBytes
+                
+                // Update network hostname option if it matches the old container ID
+                newConfig.networks = newConfig.networks.map { attachment in
+                    if attachment.options.hostname == id {
+                        let newOptions = AttachmentOptions(
+                            hostname: newName,
+                            macAddress: attachment.options.macAddress,
+                            mtu: attachment.options.mtu
+                        )
+                        return AttachmentConfiguration(network: attachment.network, options: newOptions)
+                    }
+                    return attachment
+                }
+                
+                // Delete old container first to free up the ID/name/hostnames
+                await MainActor.run { self.actionStatus = "Deleting old container..." }
+                try await client.delete(id: id, force: true)
+                
+                let defaultKernel = try await ClientKernel.getDefaultKernel(for: SystemPlatform.current)
+                
+                await MainActor.run { self.actionStatus = "Recreating container..." }
+                try await client.create(configuration: newConfig, options: .default, kernel: defaultKernel)
+                
+                if wasRunning {
+                    await MainActor.run { self.actionStatus = "Restarting container..." }
+                    let process = try await client.bootstrap(id: newName, stdio: [nil, nil, nil])
+                    try await process.start()
+                }
+                
+                await MainActor.run {
+                    self.errorMessage = nil
+                    self.isRunningAction = false
+                    fetchContainers()
+                }
+            } catch {
+                await MainActor.run {
+                    self.errorMessage = "Failed to update container: \(error.localizedDescription)"
+                    self.isRunningAction = false
+                    fetchContainers()
+                }
+            }
+        }
+    }
+    
+    func mountVolumeToContainer(containerId: String, volume: VolumeConfiguration, destination: String) {
+        self.isRunningAction = true
+        self.actionStatus = "Mounting volume to container..."
+        Task {
+            do {
+                guard let container = containers.first(where: { $0.id == containerId }) else {
+                    await MainActor.run {
+                        self.errorMessage = "Container not found"
+                        self.isRunningAction = false
+                    }
+                    return
+                }
+                
+                let wasRunning = (container.status == .running)
+                
+                if wasRunning {
+                    await MainActor.run { self.actionStatus = "Stopping container..." }
+                    try await client.stop(id: containerId)
+                }
+                
+                await MainActor.run { self.actionStatus = "Preparing new configuration..." }
+                var newConfig = container.configuration
+                
+                let newMount = Filesystem.volume(
+                    name: volume.name,
+                    format: volume.format,
+                    source: volume.source,
+                    destination: destination,
+                    options: []
+                )
+                
+                newConfig.mounts.removeAll { $0.destination == destination || $0.volumeName == volume.name }
+                newConfig.mounts.append(newMount)
+                
+                // Delete old container first to free up the ID/name/hostnames
+                await MainActor.run { self.actionStatus = "Deleting old container..." }
+                try await client.delete(id: containerId, force: true)
+                
+                let defaultKernel = try await ClientKernel.getDefaultKernel(for: SystemPlatform.current)
+                
+                await MainActor.run { self.actionStatus = "Recreating container..." }
+                try await client.create(configuration: newConfig, options: .default, kernel: defaultKernel)
+                
+                if wasRunning {
+                    await MainActor.run { self.actionStatus = "Restarting container..." }
+                    let process = try await client.bootstrap(id: containerId, stdio: [nil, nil, nil])
+                    try await process.start()
+                }
+                
+                await MainActor.run {
+                    self.errorMessage = nil
+                    self.isRunningAction = false
+                    fetchContainers()
+                }
+            } catch {
+                await MainActor.run {
+                    self.errorMessage = "Failed to mount volume: \(error.localizedDescription)"
+                    self.isRunningAction = false
+                    fetchContainers()
+                }
             }
         }
     }

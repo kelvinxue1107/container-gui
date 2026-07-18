@@ -33,6 +33,7 @@ Configure fallback credential mappings securely tied to the macOS Keychain to au
 ## ✨ Key Features
 
 * **Native macOS Experience:** Built entirely in SwiftUI for macOS 15, optimized for speed, low energy consumption, and high responsiveness.
+* **Container Management Optimization (v1.0.1):** Real-time Host CPU topology display, container platform OS/Arch indicators, dynamic CPU/Memory/Name editing with formatting validation, and direct volume mounting from the volume panel.
 * **Dashboard Stats:** High-performance background timers (every 8 seconds) monitoring disk space and active vm parameters.
 * **Volume Mounting Badges:** Exposures for volume sizes and mount status checks (showing `In Use` or `Unused` based on live container configurations).
 * **Virtual Machine controls:** Boot, stop, and clean up daemon-managed virtual machines in a few clicks.
