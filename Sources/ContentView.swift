@@ -36,6 +36,7 @@ enum NavigationItem: String, CaseIterable, Hashable {
 
 struct ContentView: View {
     @State private var selection: NavigationItem? = .dashboard
+    @StateObject private var containerManager = ContainerManager()
 
     var body: some View {
         NavigationSplitView {
@@ -75,11 +76,11 @@ struct ContentView: View {
                 case .dashboard:
                     DashboardView()
                 case .containers:
-                    ContainersView()
+                    ContainersView(manager: containerManager)
                 case .images:
                     ImagesView()
                 case .volumes:
-                    VolumesView()
+                    VolumesView(containerManager: containerManager)
                 case .networks:
                     NetworksView()
                 case .machines:
@@ -106,6 +107,43 @@ struct ContentView: View {
 }
 
 // MARK: - Helper Formatting
+func parseMemoryLimit(_ string: String) -> UInt64? {
+    let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    guard !trimmed.isEmpty else { return nil }
+    
+    let suffix = trimmed.suffix(while: { !$0.isNumber })
+    let numericPart = trimmed.prefix(trimmed.count - suffix.count)
+    
+    guard let value = Double(numericPart), value > 0 else { return nil }
+    
+    switch suffix {
+    case "B", "":
+        return UInt64(value)
+    case "K", "KB", "KI", "KIB":
+        return UInt64(value * 1024)
+    case "M", "MB", "MI", "MIB":
+        return UInt64(value * 1024 * 1024)
+    case "G", "GB", "GI", "GIB":
+        return UInt64(value * 1024 * 1024 * 1024)
+    case "T", "TB", "TI", "TIB":
+        return UInt64(value * 1024 * 1024 * 1024 * 1024)
+    default:
+        return nil
+    }
+}
+
+func formatMemoryBytesToUserString(_ bytes: UInt64) -> String {
+    if bytes % (1024 * 1024 * 1024) == 0 {
+        return "\(bytes / (1024 * 1024 * 1024))G"
+    } else if bytes % (1024 * 1024) == 0 {
+        return "\(bytes / (1024 * 1024))M"
+    } else if bytes % 1024 == 0 {
+        return "\(bytes / 1024)K"
+    } else {
+        return "\(bytes)"
+    }
+}
+
 func formatBytes(_ bytes: UInt64?) -> String {
     guard let bytes = bytes else { return "--" }
     let formatter = ByteCountFormatter()
@@ -118,6 +156,38 @@ func formatReclaimable(_ reclaimable: UInt64, total: UInt64) -> String {
     if total == 0 { return "\(sizeStr) (0%)" }
     let percentage = min(100, Int(round(Double(reclaimable) / Double(total) * 100.0)))
     return "\(sizeStr) (\(percentage)%)"
+}
+
+func formatImageName(_ reference: String) -> String {
+    let ref = reference
+    if ref.hasPrefix("docker.io/library/") {
+        return String(ref.dropFirst("docker.io/library/".count))
+    }
+    let parts = ref.components(separatedBy: "/")
+    if parts.count > 1 {
+        let first = parts[0]
+        if first.contains(".") || first.contains(":") || first == "localhost" {
+            return parts.dropFirst().joined(separator: "/")
+        }
+    }
+    return ref
+}
+
+func formatMountedVolumes(_ container: ContainerSnapshot, availableVolumes: [VolumeConfiguration]) -> String {
+    let volumeMounts = container.configuration.mounts.filter { $0.volumeName != nil }
+    if volumeMounts.isEmpty {
+        return "--"
+    }
+    
+    return volumeMounts.map { mount in
+        let name = mount.volumeName!
+        let dest = mount.destination
+        if let vol = availableVolumes.first(where: { $0.name == name }),
+           let size = vol.sizeInBytes {
+            return "\(name) (\(dest)): \(formatBytes(size))"
+        }
+        return "\(name) (\(dest))"
+    }.joined(separator: ", ")
 }
 
 // MARK: - Views
@@ -413,12 +483,17 @@ struct DiskUsageCard: View {
 
 struct VolumesView: View {
     @StateObject private var manager = VolumeManager()
+    @ObservedObject var containerManager: ContainerManager
     @State private var showingCreate = false
     @State private var newName = ""
     @State private var newSize = ""
     @State private var selectedVolumeForInspect: VolumeConfiguration?
     @State private var volumeToDelete: String? = nil
     @State private var showingPruneConfirmation = false
+    
+    @State private var selectedVolumeForMount: VolumeConfiguration?
+    @State private var mountContainerId = ""
+    @State private var mountDestinationPath = ""
     
     var body: some View {
         VStack {
@@ -444,6 +519,12 @@ struct VolumesView: View {
                         Button("Inspect") {
                             selectedVolumeForInspect = volume
                             manager.fetchInspect(name: volume.name)
+                        }
+                        Button("Mount") {
+                            selectedVolumeForMount = volume
+                            mountContainerId = containerManager.containers.first?.id ?? ""
+                            mountDestinationPath = ""
+                            containerManager.fetchContainers()
                         }
                         Button("Delete") {
                             volumeToDelete = volume.name
@@ -546,6 +627,101 @@ struct VolumesView: View {
             }
             .padding()
             .frame(width: 500, height: 400)
+        }
+        .sheet(item: $selectedVolumeForMount) { volume in
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Mount Volume '\(volume.name)' to Container")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                if let error = containerManager.errorMessage {
+                    Text(error)
+                        .foregroundColor(.red)
+                        .padding(8)
+                        .background(Color.red.opacity(0.1))
+                        .cornerRadius(6)
+                }
+                
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Select Container").font(.subheadline).foregroundColor(.secondary)
+                        Picker("", selection: $mountContainerId) {
+                            if containerManager.containers.isEmpty {
+                                Text("No containers found").tag("")
+                            } else {
+                                ForEach(containerManager.containers) { container in
+                                    Text(container.id).tag(container.id)
+                                }
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .disabled(containerManager.isRunningAction)
+                    }
+                    
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Destination Path in Container").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. /data", text: $mountDestinationPath)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(containerManager.isRunningAction)
+                    }
+                }
+                
+                if let selectedContainer = containerManager.containers.first(where: { $0.id == mountContainerId }) {
+                    if selectedContainer.status == .running {
+                        HStack {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.orange)
+                            Text("Saving will stop, recreate, and restart the container.")
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                        }
+                        .padding(.vertical, 4)
+                    } else {
+                        Text("Container is stopped. Volume will be attached immediately.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .padding(.vertical, 4)
+                    }
+                }
+                
+                if containerManager.isRunningAction {
+                    HStack {
+                        Spacer()
+                        ActionProgressView(status: containerManager.actionStatus, progress: containerManager.actionProgress)
+                        Spacer()
+                    }
+                    .padding(.vertical, 5)
+                }
+                
+                HStack {
+                    Button("Cancel") {
+                        if containerManager.isRunningAction {
+                            containerManager.cancelRunningAction()
+                        } else {
+                            selectedVolumeForMount = nil
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    
+                    Spacer()
+                    
+                    Button("Mount") {
+                        if !mountContainerId.isEmpty && !mountDestinationPath.isEmpty {
+                            containerManager.errorMessage = nil
+                            containerManager.mountVolumeToContainer(containerId: mountContainerId, volume: volume, destination: mountDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines))
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(mountContainerId.isEmpty || mountDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || containerManager.isRunningAction)
+                }
+            }
+            .padding()
+            .frame(width: 450)
+            .onChange(of: containerManager.isRunningAction) { _, isRunning in
+                if !isRunning && containerManager.errorMessage == nil {
+                    selectedVolumeForMount = nil
+                }
+            }
         }
     }
 }
@@ -1067,7 +1243,8 @@ struct ActionProgressView: View {
 // MARK: - Core & Resource Views
 
 struct ContainersView: View {
-    @StateObject private var manager = ContainerManager()
+    @ObservedObject var manager: ContainerManager
+    @StateObject private var volumeManager = VolumeManager()
     @State private var showingCreate = false
     @State private var selectedContainerForLogs: ContainerSnapshot?
     @State private var selectedContainerForInspect: ContainerSnapshot?
@@ -1081,8 +1258,48 @@ struct ContainersView: View {
     @State private var containerEnv = ""
     @State private var useRosetta = true
     
+    // Edit parameters
+    @State private var selectedContainerForEdit: ContainerSnapshot?
+    @State private var editContainerName = ""
+    @State private var editContainerCPUs = ""
+    @State private var editContainerMemory = ""
+    
+    private var isEditNameValid: Bool {
+        let trimmed = editContainerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return false }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+        return trimmed.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+    
+    private var isEditCPUValid: Bool {
+        guard let cpuVal = Int(editContainerCPUs.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
+        return cpuVal > 0
+    }
+    
+    private var isEditMemoryValid: Bool {
+        return parseMemoryLimit(editContainerMemory) != nil
+    }
+    
+    private var isEditFormValid: Bool {
+        return isEditNameValid && isEditCPUValid && isEditMemoryValid
+    }
+    
     var body: some View {
         VStack {
+            HStack {
+                Image(systemName: "cpu")
+                    .foregroundColor(.accentColor)
+                Text(getHostCPUTopology())
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                Spacer()
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(Color.secondary.opacity(0.1))
+            .cornerRadius(8)
+            .padding([.horizontal, .top])
+
             if let error = manager.errorMessage {
                 Text(error).foregroundColor(.red).padding()
             }
@@ -1091,6 +1308,14 @@ struct ContainersView: View {
                 TableColumn("ID") { container in
                     Text(container.id.prefix(8))
                         .font(.system(.body, design: .monospaced))
+                }
+                TableColumn("OS") { container in
+                    Text(container.platform.os.capitalized)
+                }
+                TableColumn("Image") { container in
+                    Text(formatImageName(container.configuration.image.reference))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 TableColumn("Status") { container in
                     Text(container.status.rawValue.capitalized)
@@ -1103,12 +1328,23 @@ struct ContainersView: View {
                         Text("--")
                     }
                 }
+                TableColumn("Arch") { container in
+                    Text(container.platform.architecture)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
                 TableColumn("Memory") { container in
                     if container.status == .running {
                         Text(formatBytes(manager.memoryUsage[container.id]))
                     } else {
                         Text("--")
                     }
+                }
+                TableColumn("Volume Size") { container in
+                    Text(formatMountedVolumes(container, availableVolumes: volumeManager.volumes))
+                        .lineLimit(2)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
                 }
                 TableColumn("Net Rx / Tx") { container in
                     if container.status == .running {
@@ -1125,6 +1361,13 @@ struct ContainersView: View {
                             Button("Stop") { manager.stopContainer(id: container.id) }
                             Button("Kill") { manager.killContainer(id: container.id) }
                                 .foregroundColor(.orange)
+                        }
+                        
+                        Button("Edit") {
+                            selectedContainerForEdit = container
+                            editContainerName = container.id
+                            editContainerCPUs = String(container.configuration.resources.cpus)
+                            editContainerMemory = formatMemoryBytesToUserString(container.configuration.resources.memoryInBytes)
                         }
                         
                         Button("Logs") {
@@ -1151,12 +1394,16 @@ struct ContainersView: View {
             Button(action: { manager.pruneContainers() }) {
                 Label("Prune Stopped", systemImage: "trash")
             }
-            Button(action: { manager.fetchContainers() }) {
+            Button(action: {
+                manager.fetchContainers()
+                volumeManager.fetchVolumes()
+            }) {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
         }
         .onAppear {
             manager.fetchContainers()
+            volumeManager.fetchVolumes()
         }
         .sheet(isPresented: $showingCreate) {
             VStack(alignment: .leading, spacing: 15) {
@@ -1300,6 +1547,114 @@ struct ContainersView: View {
             }
             .padding()
             .frame(width: 500, height: 400)
+        }
+        .sheet(item: $selectedContainerForEdit) { container in
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Edit Container: \(container.id.prefix(12))")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                if let error = manager.errorMessage {
+                    Text(error)
+                        .foregroundColor(.red)
+                        .padding(8)
+                        .background(Color.red.opacity(0.1))
+                        .cornerRadius(6)
+                }
+                
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Container Name").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. my-app", text: $editContainerName)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(manager.isRunningAction)
+                        if !editContainerName.isEmpty && !isEditNameValid {
+                            Text("⚠️ Name must be alphanumeric with no spaces (hyphens, dots, underscores allowed).")
+                                .font(.caption)
+                                .foregroundColor(.red)
+                        }
+                    }
+                    
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Allocated CPUs").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. 4", text: $editContainerCPUs)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(manager.isRunningAction)
+                        if !editContainerCPUs.isEmpty && !isEditCPUValid {
+                            Text("⚠️ CPUs must be a positive integer.")
+                                .font(.caption)
+                                .foregroundColor(.red)
+                        }
+                    }
+                    
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Allocated Memory").font(.subheadline).foregroundColor(.secondary)
+                        TextField("e.g. 1G or 512M", text: $editContainerMemory)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(manager.isRunningAction)
+                        if !editContainerMemory.isEmpty && !isEditMemoryValid {
+                            Text("⚠️ Memory format is invalid. Use e.g. 512M, 2G.")
+                                .font(.caption)
+                                .foregroundColor(.red)
+                        }
+                    }
+                }
+                
+                if container.status == .running {
+                    HStack {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text("Saving will stop, recreate, and restart this container.")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                    }
+                    .padding(.vertical, 4)
+                } else {
+                    Text("Container is stopped. Changes will take effect immediately.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .padding(.vertical, 4)
+                }
+                
+                if manager.isRunningAction {
+                    HStack {
+                        Spacer()
+                        ActionProgressView(status: manager.actionStatus, progress: manager.actionProgress)
+                        Spacer()
+                    }
+                    .padding(.vertical, 5)
+                }
+                
+                HStack {
+                    Button("Cancel") {
+                        if manager.isRunningAction {
+                            manager.cancelRunningAction()
+                        } else {
+                            selectedContainerForEdit = nil
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    
+                    Spacer()
+                    
+                    Button("Save") {
+                        if let cpuVal = Int(editContainerCPUs.trimmingCharacters(in: .whitespacesAndNewlines)),
+                           let memVal = parseMemoryLimit(editContainerMemory) {
+                            manager.errorMessage = nil
+                            manager.updateContainer(id: container.id, newName: editContainerName.trimmingCharacters(in: .whitespacesAndNewlines), cpus: cpuVal, memoryBytes: memVal)
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!isEditFormValid || manager.isRunningAction)
+                }
+            }
+            .padding()
+            .frame(width: 450)
+            .onChange(of: manager.isRunningAction) { _, isRunning in
+                if !isRunning && manager.errorMessage == nil {
+                    selectedContainerForEdit = nil
+                }
+            }
         }
     }
 }
